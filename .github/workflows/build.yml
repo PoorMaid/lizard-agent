@@ -26,7 +26,7 @@ jobs:
 
       - name: build
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui lizard_agent.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui --collect-submodules winsdk --collect-submodules PIL --collect-all winsdk --hidden-import PIL.ImageGrab lizard_agent.py
 
       - name: smoke
         env:
