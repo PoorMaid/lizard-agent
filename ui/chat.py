@@ -438,6 +438,10 @@ class ChatView(tk.Frame):
         self.menu.add_command(label="展开/收起", command=lambda: self.toggle_card(key))
         self.menu.add_command(label="复制命令", command=lambda: self._copy_text(card["name"] + " " + json.dumps(card["args"], ensure_ascii=False, indent=2), "已复制命令"))
         self.menu.add_command(label="复制输出", command=lambda: self._copy_text(card["out"] or "（还没输出）", "已复制输出"))
+        self.menu.add_separator()
+        self.menu.add_command(label="以后 %s 免确认" % card["name"], command=lambda: self.app.quick_rule(card["name"], "allow"))
+        self.menu.add_command(label="以后 %s 每次问" % card["name"], command=lambda: self.app.quick_rule(card["name"], "ask"))
+        self.menu.add_command(label="禁止 %s" % card["name"], command=lambda: self.app.quick_rule(card["name"], "deny"))
         try:
             self.menu.tk_popup(e.x_root, e.y_root)
         finally:

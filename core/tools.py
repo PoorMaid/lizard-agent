@@ -9,7 +9,7 @@ import time
 
 import requests
 
-from . import capabilities, diff, jobs, screen, undo, workspace
+from . import capabilities, diff, hooks, jobs, rules, screen, skills, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -675,6 +675,50 @@ def image_read(path="", mode="ocr", cfg=None):
     return {"ok": True, "text": "图片：%s\n尺寸：%s\nOCR 文字：\n%s\n%s" % (p, info or "?", (text or "").strip() or "（没识别到文字）", ("说明：" + note) if note else "")}
 
 
+def skill_list(cfg=None):
+    return skills.brief(cfg)
+
+
+def skill_read(name="", cfg=None):
+    return skills.read(name, cfg)
+
+
+def skill_run(name="", script="", args="", timeout=60, cfg=None):
+    return skills.run(name, script, args, timeout, cfg)
+
+
+def skill_new(name="", description="", body="", script="", script_body="", overwrite=False, cfg=None):
+    return skills.save(name, description, body, script, script_body, cfg, overwrite)
+
+
+def rules_list(cfg=None):
+    return {"ok": True, "text": rules.listing(cfg)}
+
+
+def rules_add(action="", tool="*", pattern="", note="", cfg=None):
+    return rules.add(cfg, action, tool, pattern, note)
+
+
+def rules_del(id="", cfg=None):
+    return rules.remove(cfg, id)
+
+
+def hooks_list(cfg=None):
+    return {"ok": True, "text": hooks.listing(cfg)}
+
+
+def hooks_add(event="", match="*", cmd="", timeout=20, note="", cfg=None):
+    return hooks.add(cfg, event, match, cmd, timeout, note)
+
+
+def hooks_del(id="", cfg=None):
+    return hooks.remove(cfg, id)
+
+
+def hooks_toggle(id="", on=True, cfg=None):
+    return hooks.toggle(cfg, id, on)
+
+
 def schedule_add(title="", when="", prompt="", mode="solo", cfg=None):
     from . import schedule as sched
     item, err = sched.Schedule().add(title, when, prompt, mode)
@@ -770,6 +814,17 @@ TOOLS = {
     "plugin_list": {"desc": "列出本地插件目录里加载到的自定义工具（plug__名字）和失败原因", "risky": False, "fn": plugin_list, "args": ""},
     "update_check": {"desc": "检查 GitHub 上有没有新版本，返回当前版本/最新版本/更新说明", "risky": False, "fn": update_check, "args": ""},
     "image_read": {"desc": "读一张图片：尺寸 + 系统 OCR 文字（截图、照片里的字都能读），参数 path", "risky": False, "fn": image_read, "args": "path"},
+    "skill_list": {"desc": "列出本地技能（名字、描述、脚本）", "risky": False, "fn": skill_list, "args": ""},
+    "skill_read": {"desc": "读一个技能的全文（用法、步骤、脚本说明），参数 name", "risky": False, "fn": skill_read, "args": "name"},
+    "skill_run": {"desc": "跑技能目录里的脚本，参数 name, script, args, timeout", "risky": True, "fn": skill_run, "args": "name, script, args"},
+    "skill_new": {"desc": "新建/覆盖一个技能（写 SKILL.md，可带脚本），参数 name, description, body, script, script_body, overwrite", "risky": True, "fn": skill_new, "args": "name, description, body"},
+    "rules_list": {"desc": "列权限规则（allow 免确认 / ask 每次问 / deny 禁止）", "risky": False, "fn": rules_list, "args": ""},
+    "rules_add": {"desc": "加权限规则，参数 action, tool, pattern, note（pattern 支持通配与 re: 正则）", "risky": True, "fn": rules_add, "args": "action, tool, pattern"},
+    "rules_del": {"desc": "删权限规则，参数 id", "risky": True, "fn": rules_del, "args": "id"},
+    "hooks_list": {"desc": "列事件钩子（before_tool / after_tool / turn_end）", "risky": False, "fn": hooks_list, "args": ""},
+    "hooks_add": {"desc": "加事件钩子，参数 event, match, cmd, timeout；before_tool 退出码 2 可拦下调用", "risky": True, "fn": hooks_add, "args": "event, match, cmd"},
+    "hooks_del": {"desc": "删事件钩子，参数 id", "risky": True, "fn": hooks_del, "args": "id"},
+    "hooks_toggle": {"desc": "启停事件钩子，参数 id, on", "risky": True, "fn": hooks_toggle, "args": "id, on"},
 }
 
 
@@ -779,6 +834,12 @@ def tool_doc(cfg=None):
     if doc:
         rows.append("全局能力（直接调用，界面类会真去操作窗口）：")
         rows.append(doc)
+    try:
+        sk = skills.doc(cfg)
+    except Exception:
+        sk = ""
+    if sk:
+        rows.append(sk)
     if cfg is not None:
         try:
             from . import mcp as _mcp
@@ -851,7 +912,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
+    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check", "skill_list", "skill_read", "skill_run", "skill_new", "rules_list", "rules_add", "rules_del", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -865,7 +926,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "skill_list", "skill_read", "skill_run", "skill_new", "rules_list", "rules_add", "rules_del", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

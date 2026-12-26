@@ -364,6 +364,26 @@ MCP 资源
 图片
 · 输入栏「＋ 图片」或 Ctrl+V 粘贴截图；附件带文件名、路径、尺寸和 OCR 文字。
 · 图里的字没认全时，可以让 AI 用 image_read(path) 再读一遍。"""),
+    ("auto", "22. 技能、规则与钩子", """这三样是把「经验」和「纪律」交给软件记住，不用每次重复交代。
+
+本地技能（右栏「技能」页 / /skill）
+· 目录：%APPDATA%\\LizardAgent\\skills，一个文件夹一个技能，核心是 SKILL.md。
+· SKILL.md 开头用 --- 包住 name 和 description，正文写：什么时候用、步骤、命令、注意点、例子。
+· 目录里的 .py / .ps1 / .sh / .bat 可以执行：AI 用 skill_run(名称, 脚本, 参数) 跑，cwd 就是技能目录。
+· AI 遇到新套路可以用 skill_new 自己写一个技能，下次直接复用；坏技能只会报错，不影响别的。
+· 首启没有技能时会自动放一个「文件体检」示例，可以照着改。
+
+权限规则（/rule）
+· 比「严格/自动/放开」更细，精确到工具和参数：allow 免确认、ask 每次问、deny 直接禁止。
+· 例：/rule add allow sh_run "git *"；/rule add deny sh_run "rm -rf *"；/rule add ask fs_write "*.env"
+· pattern 对 command、path、url 等参数做通配，写 re: 开头按正则；判定 禁止 > 每次问 > 放行。
+· 规则少而准，别一上来全放开；删掉用 /rule del id。
+
+事件钩子（/hook）
+· 在 before_tool / after_tool / turn_end 跑一条命令，能记日志、发通知、做额外检查。
+· 例：/hook add after_tool sh_run "echo %LIZARD_TOOL% >> D:\\agent.log"
+· before_tool 退出码 2 表示拦截，本次工具不会执行；输出会作为原因给 AI。
+· 环境变量带上了事件、工具名、参数、结果、会话，写脚本直接读。"""),
 ]
 
 

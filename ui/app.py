@@ -1,6 +1,7 @@
 import json
 import os
 import queue
+import shlex
 import threading
 import time
 import tkinter as tk
@@ -11,6 +12,9 @@ from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
 from core import asr, capabilities, commands, context
+from core import hooks as hookslib
+from core import rules as ruleslib
+from core import skills as skillslib
 from core import schedule as schedlib
 from core import update as updatelib
 from core import tools as toolmod
@@ -28,6 +32,7 @@ from .fleet import FleetPanel
 from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
 from .sched import SchedPanel
 from .ext import ExtPanel
+from .skills import SkillsPanel
 from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
@@ -154,6 +159,7 @@ class App(tk.Tk):
         self.plan_panel = PlanPanel(self.nb, self)
         self.sched_panel = SchedPanel(self.nb, self)
         self.ext_panel = ExtPanel(self.nb, self)
+        self.skill_panel = SkillsPanel(self.nb, self)
         self.work = WorkPanel(self.nb, self)
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
@@ -166,6 +172,7 @@ class App(tk.Tk):
         self.nb.add(self.fleet_panel, text="编队")
         self.nb.add(self.voice_panel, text="语音")
         self.nb.add(self.ext_panel, text="扩展")
+        self.nb.add(self.skill_panel, text="技能")
         self.nb.add(self.logs, text="日志")
         self.nb.add(self.mem, text="记忆")
 
@@ -375,6 +382,7 @@ class App(tk.Tk):
             ("schedule_toggle", "开关定时调度器，参数 on", "on", self._cap_sched_toggle, "扩展"),
             ("update_now", "立刻检查 GitHub 新版本并回报结果", "", self._cap_update, "扩展"),
             ("hotkey_set", "设置全局唤醒热键，参数 key（如 ctrl+alt+l）", "key", self._cap_hotkey, "扩展"),
+            ("skill_reload", "重新扫描本地技能目录并刷新「技能」页", "", self._cap_skill, "技能"),
         ]
         for name, desc, args, fn, group in caps:
             capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
@@ -550,6 +558,10 @@ class App(tk.Tk):
         self.apply_hotkey()
         self.ext_panel.refresh_hotkey()
         return {"ok": True, "text": "热键已设为 %s，%s" % (key, "生效" if self.hotkey_ok else ("没生效：" + (self.hotkey_err or "被占用")))}
+
+    def _cap_skill(self, args):
+        self.skill_panel.refresh()
+        return {"ok": True, "text": "技能已刷新：%d 个" % len(self.skill_panel.items)}
 
     def cap_action(self, name, args):
         evt = threading.Event()
@@ -798,6 +810,12 @@ class App(tk.Tk):
             self.plugin_command(arg)
         elif name == "cap":
             self.cap_command(arg)
+        elif name == "skill":
+            self.skill_command(arg)
+        elif name == "rule":
+            self.rule_command(arg)
+        elif name == "hook":
+            self.hook_command(arg)
         elif name == "update":
             self.check_update()
         elif name == "about":
@@ -809,6 +827,17 @@ class App(tk.Tk):
             self.chat.append_system("蜥蜴AI Agent v%s\n线路：%s · 模型：%s\n工具：%d 个\n工作目录：%s\n上下文预算：%d 字（现在 %d 字）\n权限：%s" % (VERSION, self.cfg.get("provider"), self.cfg.get("model"), len(toolmod.TOOLS), wd, context.budget(self.cfg), context.chars(self.history), policy.describe(self.cfg)))
         else:
             self.chat.append_system("没有 /%s 这个命令，输入 /help 看清单" % name)
+
+    def quick_rule(self, tool, action):
+        names = {"allow": "免确认", "ask": "每次问", "deny": "禁止"}
+        if not tool:
+            return
+        if not messagebox.askyesno("权限规则", "把工具 %s 设为「%s」？\n以后所有调用都按这条规则走，可在 /rule 里删。" % (tool, names.get(action, action))):
+            return
+        res = ruleslib.add(self.cfg, action, tool, "", "来自对话卡片")
+        self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+        self.skill_panel.refresh()
+        self.update_status()
 
     def cap_command(self, arg):
         arg = (arg or "").strip()
@@ -841,6 +870,93 @@ class App(tk.Tk):
         if isinstance(res, str):
             res = {"ok": True, "text": res}
         self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + name + "\n" + str(res.get("text") or ""))
+
+    def _split_args(self, arg):
+        arg = (arg or "").strip()
+        if not arg:
+            return []
+        try:
+            return shlex.split(arg, posix=(os.name != "nt"))
+        except Exception:
+            return arg.split()
+
+    def skill_command(self, arg):
+        arg = (arg or "").strip()
+        if not arg:
+            self.chat.append_system(skillslib.brief(self.cfg)["text"])
+            return
+        low = arg.lower()
+        if low in ("open", "dir"):
+            self.skill_panel.open_dir()
+            return
+        if low in ("reload", "refresh"):
+            self.skill_panel.refresh()
+            self.chat.append_system("技能已刷新：%d 个。" % len(self.skill_panel.items))
+            return
+        parts = self._split_args(arg)
+        if parts and parts[0] in ("read", "show") and len(parts) > 1:
+            res = skillslib.read(parts[1], self.cfg)
+            self.chat.append_system(res.get("text") or "")
+            return
+        self.chat.append_system("用法：/skill 列表、/skill open 打开目录、/skill reload 刷新、/skill read 名称 看全文")
+
+    def rule_command(self, arg):
+        parts = self._split_args(arg)
+        if not parts:
+            self.chat.append_system(ruleslib.listing(self.cfg))
+            return
+        sub = parts[0].lower()
+        if sub == "add":
+            if len(parts) < 3:
+                self.chat.append_system("用法：/rule add allow|ask|deny 工具 \"匹配\" [备注]")
+                return
+            pattern = " ".join(parts[3:])
+            res = ruleslib.add(self.cfg, parts[1], parts[2], pattern, "")
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.skill_panel.refresh()
+            return
+        if sub in ("del", "rm", "delete"):
+            if len(parts) < 2:
+                self.chat.append_system("用法：/rule del 规则id")
+                return
+            res = ruleslib.remove(self.cfg, parts[1])
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.skill_panel.refresh()
+            return
+        self.chat.append_system(ruleslib.listing(self.cfg))
+
+    def hook_command(self, arg):
+        parts = self._split_args(arg)
+        if not parts:
+            self.chat.append_system(hookslib.listing(self.cfg))
+            return
+        sub = parts[0].lower()
+        if sub == "add":
+            if len(parts) < 4:
+                self.chat.append_system("用法：/hook add before_tool|after_tool|turn_end \"匹配\" \"命令\"")
+                return
+            cmd = " ".join(parts[3:])
+            res = hookslib.add(self.cfg, parts[1], parts[2], cmd, 20, "")
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.skill_panel.refresh()
+            return
+        if sub in ("on", "off"):
+            if len(parts) < 2:
+                self.chat.append_system("用法：/hook on|off 钩子id")
+                return
+            res = hookslib.toggle(self.cfg, parts[1], sub == "on")
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.skill_panel.refresh()
+            return
+        if sub in ("del", "rm", "delete"):
+            if len(parts) < 2:
+                self.chat.append_system("用法：/hook del 钩子id")
+                return
+            res = hookslib.remove(self.cfg, parts[1])
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.skill_panel.refresh()
+            return
+        self.chat.append_system(hookslib.listing(self.cfg))
 
     def compact_now(self):
         if self.busy:

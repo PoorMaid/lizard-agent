@@ -1,0 +1,138 @@
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from core import hooks, policy, rules, skills, tools
+from core.config import Store
+
+FAILS = []
+
+
+def ck(name, cond, extra=""):
+    print(("PASS " if cond else "FAIL ") + name + (("  " + str(extra)) if extra and not cond else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+def temp_cfg():
+    d = tempfile.mkdtemp(prefix="lizard-ext-")
+    cfg = Store(os.path.join(d, "config.json"))
+    cfg.set("workdir", d)
+    cfg.set("skills", {"dir": os.path.join(d, "skills")})
+    cfg.save()
+    return cfg, d
+
+
+def test_skills():
+    cfg, d = temp_cfg()
+    items = skills.list_skills(cfg)
+    ck("skills.example", len(items) == 1 and items[0]["name"] == "文件体检", items)
+    ck("skills.scripts", items[0]["scripts"] == ["check.py"])
+    ck("skills.doc", "文件体检" in skills.doc(cfg))
+    got = skills.read("文件体检", cfg)
+    ck("skills.read", got["ok"] and "怎么跑" in got["text"])
+    got = skills.run("文件体检", "check.py", d, cfg=cfg)
+    ck("skills.run", got["ok"] and "文件数" in got["text"], got)
+    got = skills.run("文件体检", "../config.json", cfg=cfg)
+    ck("skills.traversal", got["ok"] is False)
+    got = skills.run("文件体检", "nope.py", cfg=cfg)
+    ck("skills.missing_script", got["ok"] is False)
+    got = skills.read("不存在的技能", cfg)
+    ck("skills.read_missing", got["ok"] is False and "现有" in got["text"])
+    saved = skills.save("测试技能", "用来测保存", "# 正文\n\nskill_run(name=\"测试技能\", script=\"hi.py\")", "hi.py", "print('hi')", cfg)
+    ck("skills.save", saved["ok"] is True, saved)
+    ck("skills.saved_list", any(i["name"] == "测试技能" for i in skills.list_skills(cfg)))
+    again = skills.save("测试技能", "x", "y", cfg=cfg)
+    ck("skills.save_no_overwrite", again["ok"] is False)
+    ran = skills.run("测试技能", "hi.py", cfg=cfg)
+    ck("skills.run_new", ran["ok"] and "hi" in ran["text"], ran)
+
+
+def test_rules():
+    cfg, d = temp_cfg()
+    ck("rules.empty", "还没有权限规则" in rules.listing(cfg))
+    ck("rules.add_deny", rules.add(cfg, "deny", "sh_run", "rm -rf *")["ok"])
+    ck("rules.add_allow", rules.add(cfg, "allow", "sh_run", "git *")["ok"])
+    ck("rules.add_ask", rules.add(cfg, "ask", "fs_write", "*.env")["ok"])
+    ck("rules.dup", rules.add(cfg, "allow", "sh_run", "git *")["ok"] is False)
+    ck("rules.bad_action", rules.add(cfg, "nope", "sh_run", "x")["ok"] is False)
+    ck("rules.deny", rules.verdict(cfg, "sh_run", {"command": "rm -rf /"}) == "deny")
+    ck("rules.allow_glob", rules.verdict(cfg, "sh_run", {"command": "git status"}) == "allow")
+    ck("rules.ask_path", rules.verdict(cfg, "fs_write", {"path": "C:/app/.env"}) == "ask")
+    ck("rules.no_match", rules.verdict(cfg, "sh_run", {"command": "python x.py"}) == "")
+    ck("rules.priority", rules.verdict(cfg, "sh_run", {"command": "rm -rf * && git status"}) == "deny")
+    ck("rules.tool_glob", rules.add(cfg, "deny", "mcp__*", "drop")["ok"] and rules.verdict(cfg, "mcp__db__exec", {"command": "drop table"}) == "deny")
+    ck("rules.regex", rules.add(cfg, "deny", "sh_run", "re:^curl\\s+http://")["ok"] and rules.verdict(cfg, "sh_run", {"command": "curl http://x"}) == "deny")
+    rid = [r for r in rules._cfg_list(cfg) if r["action"] == "ask"][0]["id"]
+    ck("rules.remove", rules.remove(cfg, rid)["ok"] and rules.verdict(cfg, "fs_write", {"path": "a/.env"}) == "")
+    ck("rules.remove_missing", rules.remove(cfg, "nope")["ok"] is False)
+    ck("rules.digest", "禁止" in rules.digest(cfg))
+    ck("policy.allow_skips", policy.needs_approval(cfg, "sh_run", {"risky": True}, {"command": "git log"}) is False)
+    ck("policy.deny", policy.denied(cfg, "sh_run", {"command": "rm -rf x"}) is not None)
+    ck("policy.default_risky", policy.needs_approval(cfg, "sh_run", {"risky": True}, {"command": "python y.py"}) is True)
+    ck("policy.read_ask_rule", policy.needs_approval(cfg, "fs_read", {"risky": False}, {}) is False)
+    ck("policy.describe", "禁止" in policy.describe(cfg))
+
+
+def test_hooks():
+    cfg, d = temp_cfg()
+    ck("hooks.empty", "还没有钩子" in hooks.listing(cfg))
+    a = hooks.add(cfg, "before_tool", "sh_run", "echo hi", 10)
+    ck("hooks.add", a["ok"] is True, a)
+    ck("hooks.bad_event", hooks.add(cfg, "nope", "*", "echo x")["ok"] is False)
+    ck("hooks.no_cmd", hooks.add(cfg, "before_tool", "*", "")["ok"] is False)
+    res = hooks.fire(cfg, "before_tool", "sh_run", {"command": "dir"})
+    ck("hooks.fire", len(res) == 1 and res[0]["ok"] and "hi" in res[0]["out"], res)
+    ck("hooks.match_skip", hooks.fire(cfg, "before_tool", "fs_read", {}) == [])
+    ck("hooks.no_event", hooks.fire(cfg, "after_tool", "sh_run", {}) == [])
+    block = '"%s" -c "import sys;sys.exit(2)"' % sys.executable
+    b = hooks.add(cfg, "before_tool", "fs_write", block, 10)
+    ck("hooks.add_block", b["ok"] is True, b)
+    res = hooks.fire(cfg, "before_tool", "fs_write", {"path": "x"})
+    ck("hooks.blocked", hooks.blocked(res) != "", res)
+    hid = b["text"].split("#")[-1]
+    ck("hooks.off", hooks.toggle(cfg, hid, False)["ok"] and hooks.fire(cfg, "before_tool", "fs_write", {}) == [])
+    ck("hooks.on", hooks.toggle(cfg, hid, True)["ok"] and hooks.blocked(hooks.fire(cfg, "before_tool", "fs_write", {})) != "")
+    ck("hooks.del", hooks.remove(cfg, hid)["ok"] and hooks.toggle(cfg, hid, True)["ok"] is False)
+    t = hooks.add(cfg, "turn_end", "*", "echo done")
+    ck("hooks.turn_end", t["ok"] and len(hooks.fire(cfg, "turn_end", session="s")) == 1)
+    ck("hooks.brief", "✓" in hooks.brief([{"id": "h1", "ok": True, "out": "", "code": 0}]))
+
+
+def test_jobs_rules():
+    cfg, d = temp_cfg()
+    from core import jobs
+    rules.add(cfg, "deny", "sys_info", "")
+    job, err = jobs.start("sys_info", {}, owner="t", cfg=cfg)
+    ck("jobs.rule_deny", job is None and "规则" in err, err)
+
+
+def test_tools():
+    cfg, d = temp_cfg()
+    ck("tools.count", len(tools.TOOLS) == 54, len(tools.TOOLS))
+    ck("tools.skill_meta", tools.meta_of("skill_run")["risky"] is True)
+    ck("tools.skill_list", "文件体检" in tools.run("skill_list", {}, cfg=cfg)["text"])
+    ck("tools.rules_add", tools.run("rules_add", {"action": "allow", "tool": "fs_read", "pattern": "*.md"}, cfg=cfg)["ok"])
+    ck("tools.rules_list", "fs_read" in tools.run("rules_list", {}, cfg=cfg)["text"])
+    ck("tools.hooks_add", tools.run("hooks_add", {"event": "after_tool", "match": "fs_read", "cmd": "echo ok"}, cfg=cfg)["ok"])
+    ck("tools.hooks_list", "工具执行后" in tools.run("hooks_list", {}, cfg=cfg)["text"])
+    doc = tools.tool_doc(cfg)
+    ck("tools.doc_skills", "本地技能" in doc and "文件体检" in doc)
+
+
+def main():
+    test_skills()
+    test_rules()
+    test_hooks()
+    test_jobs_rules()
+    test_tools()
+    print(("全部通过" if not FAILS else "失败 %d 项：%s" % (len(FAILS), ", ".join(FAILS))))
+    sys.exit(1 if FAILS else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from . import capabilities, context, engines, errors, flowgraph, jobs, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
+from . import capabilities, context, engines, errors, flowgraph, hooks, jobs, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
 from .logs import LOG
 from .memory import MEM
 from .runner import Cancel, limit_text, Runner, trim_messages
@@ -334,6 +334,9 @@ class Agent(object):
                 c.on_final(final_text)
             self._persist(user_text, final_text)
             self._remember(user_text, final_text)
+            ends = hooks.fire(self.cfg, "turn_end", session=self.session_id, ok=True, text=final_text, cancel=self.cancel)
+            if ends:
+                self._note("钩子·每轮结束", hooks.brief(ends), all(r["ok"] for r in ends))
         if c.on_usage:
             usage = dict(self.runner.usage)
             usage["context_chars"] = context.chars(messages)
@@ -446,6 +449,10 @@ class Agent(object):
             def approve_flow(n, a):
                 if self.cancel.is_set():
                     return False
+                if policy.denied(self.cfg, n, a):
+                    return False
+                if not policy.needs_approval(self.cfg, n, tools.meta_of(n, self.cfg), a):
+                    return True
                 return bool(self._ask(n, a))
 
             def emit(ev):
@@ -460,7 +467,7 @@ class Agent(object):
                 "emit": emit,
                 "approve": (approve_flow if c.approve else None),
                 "plan_mode": policy.plan_mode(self.cfg),
-                "blocked": lambda n: policy.blocked_by_plan(self.cfg, n, tools.meta_of(n, self.cfg)),
+                "blocked": lambda n, a=None: policy.blocked_by_plan(self.cfg, n, tools.meta_of(n, self.cfg)) or bool(policy.denied(self.cfg, n, a)),
                 "workdir": project.workdir(self.cfg),
             }, cancel=self.cancel)
             if res.get("counts", {}).get("ok", 0) <= 0 and res.get("counts", {}).get("skip", 0) > 0:
@@ -482,13 +489,26 @@ class Agent(object):
         meta = tools.meta_of(name, self.cfg)
         if meta is None:
             return False, "没有这个工具：%s，可用工具见系统说明" % name
+        hit = policy.denied(self.cfg, name, args)
+        if hit:
+            return False, "权限规则禁止：%s %s（规则 #%s%s）。换不需要它的做法，或让用户改规则。" % (hit["tool"], hit["pattern"], hit["id"], ("，" + hit["note"]) if hit["note"] else "")
         if policy.blocked_by_plan(self.cfg, name, meta):
             return False, "现在是计划模式，只允许读和查。先跟用户确认方案，等切回执行模式再动手。"
-        if policy.needs_approval(self.cfg, name, meta) and not self._ask(name, args):
+        if policy.needs_approval(self.cfg, name, meta, args) and not self._ask(name, args):
             return False, "用户拒绝执行 %s，请换不需要这个动作的方案，或先问用户" % name
+        pre = hooks.fire(self.cfg, "before_tool", name, args, session=self.session_id, cancel=self.cancel)
+        if pre:
+            self._note("钩子·执行前 %s" % name, hooks.brief(pre), all(r["ok"] for r in pre))
+            stop = hooks.blocked(pre)
+            if stop:
+                return False, stop
         with workspace.scope(project.workdir(self.cfg)):
             out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
-        return bool(out.get("ok")), out.get("text") or ""
+        ok, text = bool(out.get("ok")), out.get("text") or ""
+        post = hooks.fire(self.cfg, "after_tool", name, args, ok=ok, text=text, session=self.session_id, cancel=self.cancel)
+        if post:
+            self._note("钩子·执行后 %s" % name, hooks.brief(post), all(r["ok"] for r in post))
+        return ok, text
 
     def _ask(self, name, args):
         if not self.io.approve:

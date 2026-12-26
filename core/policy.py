@@ -1,3 +1,5 @@
+from . import rules
+
 MODES = ("strict", "auto", "yolo")
 LABEL = {"strict": "严格：每次确认", "auto": "自动：只放行常规写入", "yolo": "放开：不再询问"}
 SHORT = {"strict": "严格", "auto": "自动", "yolo": "放开"}
@@ -14,10 +16,15 @@ def plan_mode(cfg):
     return bool(cfg.get("plan_mode"))
 
 
-def needs_approval(cfg, name, meta):
+def needs_approval(cfg, name, meta, args=None):
+    rule = rules.verdict(cfg, name, args)
     if not (meta or {}).get("risky"):
-        return False
+        return rule == "ask"
     if plan_mode(cfg):
+        return True
+    if rule == "allow":
+        return False
+    if rule == "ask":
         return True
     m = mode_of(cfg)
     if m == "yolo":
@@ -31,6 +38,10 @@ def blocked_by_plan(cfg, name, meta):
     return plan_mode(cfg) and bool((meta or {}).get("risky"))
 
 
+def denied(cfg, name, args=None):
+    return rules.denied(cfg, name, args)
+
+
 def cycle(cfg):
     m = mode_of(cfg)
     nxt = MODES[(MODES.index(m) + 1) % len(MODES)]
@@ -41,6 +52,6 @@ def cycle(cfg):
 
 
 def describe(cfg):
-    if plan_mode(cfg):
-        return "计划模式：只读"
-    return LABEL[mode_of(cfg)]
+    text = "计划模式：只读" if plan_mode(cfg) else LABEL[mode_of(cfg)]
+    extra = rules.digest(cfg)
+    return (text + "（" + extra + "）") if extra else text

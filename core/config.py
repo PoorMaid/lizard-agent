@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 6
+CONFIG_VERSION = 7
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -37,6 +37,9 @@ DEFAULTS = {
     "verify": {"commands": [], "auto": False},
     "schedule": {"enabled": True},
     "plugins": {"dir": ""},
+    "skills": {"dir": ""},
+    "rules": [],
+    "hooks": [],
     "update": {"auto_check": True, "last_check": 0},
     "hotkey": {"enabled": True, "key": "ctrl+alt+l"},
     "workdir": "",

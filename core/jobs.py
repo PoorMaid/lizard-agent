@@ -74,14 +74,18 @@ def _trim():
 
 def start(tool, args=None, owner="", cfg=None, label=""):
     tool = str(tool or "").strip()
-    from . import policy, tools
+    from . import policy, rules, tools
     meta = tools.meta_of(tool, cfg)
     if meta is None:
         return None, "没有这个工具：%s" % tool
     if meta.get("special"):
         return None, "%s 要跟当前对话配合（提问/计划/流程），不能单独丢到后台" % tool
-    if meta.get("risky") and policy.mode_of(cfg or {}) != "yolo":
-        return None, "%s 会改系统或文件，后台不经确认不能跑。切到「放开」权限，或在前台对话里做。" % tool
+    hit = rules.denied(cfg or {}, tool, args or {})
+    if hit:
+        return None, "权限规则禁止后台跑 %s（规则 #%s）" % (tool, hit["id"])
+    trusted = rules.verdict(cfg or {}, tool, args or {}) == "allow"
+    if meta.get("risky") and policy.mode_of(cfg or {}) != "yolo" and not trusted:
+        return None, "%s 会改系统或文件，后台不经确认不能跑。切到「放开」权限、加 allow 规则，或在前台对话里做。" % tool
     with LOCK:
         alive = [j for j in JOBS.values() if j.alive()]
     if len(alive) >= ALIVE_MAX:

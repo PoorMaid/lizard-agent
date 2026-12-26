@@ -190,8 +190,12 @@ def run(spec, cfg, hooks=None, cancel=None):
     def execute(nid):
         node = plan[nid]
         name, args = node["tool"], node["args"]
-        if blocked(name):
-            return nid, ("skip", "计划模式只读，跳过写操作", 0.0)
+        try:
+            stop = bool(blocked(name, args))
+        except TypeError:
+            stop = bool(blocked(name))
+        if stop:
+            return nid, ("skip", "计划模式只读或规则禁止，跳过这个节点", 0.0)
         if node["risky"] and approve is not None:
             with APPROVE_LOCK:
                 ok = bool(approve(name, args))

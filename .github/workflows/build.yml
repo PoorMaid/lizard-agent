@@ -37,6 +37,7 @@ jobs:
           python tests/plugins.py
           python tests/update.py
           python tests/caps.py
+          python tests/ext.py
 
       - name: build
         run: |
