@@ -169,6 +169,9 @@ def test_checkpoints():
     cp3 = checkpoints.begin(cfg, "s1", "停用")
     ck("checkpoints.disabled", checkpoints.snap(cp3, p) is None)
     cfg.set("checkpoints", {"dir": os.path.join(d, "cp"), "enabled": True})
+    ck("checkpoints.stat", checkpoints.stat(items[0])["files"] == 1 and checkpoints.stat(items[0])["ready"] == 1)
+    ck("checkpoints.drop_missing", checkpoints.drop(cfg, "nope")["ok"] is False)
+    ck("checkpoints.tool_drop", "已删除" in tools.run("checkpoint_drop", {"id": cp2["id"]}, cfg=cfg)["text"] and checkpoints.get(cfg, cp2["id"]) is None)
     ck("checkpoints.clear", checkpoints.clear(cfg)["ok"] and checkpoints.list_checkpoints(cfg) == [])
     ck("checkpoints.tool_list", "检查点" in tools.run("checkpoint_list", {}, cfg=cfg)["text"])
     a = os.path.join(d, "a.txt")
@@ -202,7 +205,7 @@ def test_checkpoints():
 
 def test_tools():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 61, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 62, len(tools.TOOLS))
     ck("tools.skill_meta", tools.meta_of("skill_run")["risky"] is True)
     ck("tools.skill_list", "文件体检" in tools.run("skill_list", {}, cfg=cfg)["text"])
     ck("tools.rules_add", tools.run("rules_add", {"action": "allow", "tool": "fs_read", "pattern": "*.md"}, cfg=cfg)["ok"])

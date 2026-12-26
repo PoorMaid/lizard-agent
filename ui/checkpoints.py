@@ -21,6 +21,7 @@ class CheckpointsPanel(tk.Frame):
         theme.button(head, "打开目录", self.open_dir, small=True).pack(side="right")
         theme.button(head, "刷新", self.refresh, small=True).pack(side="right", padx=theme.px(4))
         theme.button(head, "清空", self.clear, small=True).pack(side="right")
+        theme.button(head, "删这个", self.drop, small=True, kind="danger").pack(side="right", padx=theme.px(4))
         theme.label(self, "每轮里 AI 改文件（fs_write / fs_edit）前自动留快照；回滚会把文件恢复成改动前。", "tiny", fg=theme.DIM, wraplength=theme.px(400)).pack(anchor="w", padx=theme.px(10))
         self.list = tk.Listbox(self, bg=theme.PANEL, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none", height=7)
         self.list.pack(fill="both", expand=True, padx=theme.px(10), pady=(theme.px(4), theme.px(4)))
@@ -87,7 +88,8 @@ class CheckpointsPanel(tk.Frame):
             self.file_paths.append(f.get("path") or "")
             self.files.insert("end", "  %s%s" % (f.get("path"), suffix))
         self.file_head.configure(text="这个检查点里的文件 %d 个（可多选只回滚其中几个）" % len(it.get("files") or []))
-        lines = ["#%s  %s" % (it["id"], it.get("title") or "（无标题）"), "时间：%s　会话：%s　文件：%d" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(it.get("ts") or time.time())), it.get("session") or "-", len(it.get("files") or []))]
+        st = checkpoints.stat(it)
+        lines = ["#%s  %s" % (it["id"], it.get("title") or "（无标题）"), "时间：%s　会话：%s　文件：%d" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(it.get("ts") or time.time())), it.get("session") or "-", len(it.get("files") or [])), "可回滚：%d/%d　原大小：%.1fMB　备份占用：%.1fMB" % (st["ready"], st["files"], st["raw"] / 1048576.0, st["backup"] / 1048576.0)]
         if it.get("restored"):
             lines.append("已回滚过：%s（%s 个文件）" % ("成功" if it.get("restore_ok") else "有失败", it.get("restored_files") if it.get("restored_files") is not None else "?"))
         lines.append("选中文件后点「预览差异」看会恢复成什么，再决定回滚。")
@@ -155,6 +157,20 @@ class CheckpointsPanel(tk.Frame):
         res = checkpoints.restore(self.app.cfg, it["id"])
         self.refresh()
         self.app.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+
+    def drop(self):
+        if getattr(self.app, "busy", False):
+            self.app.toast("先等当前任务跑完")
+            return
+        it = self.selected()
+        if it is None:
+            self.app.toast("先选一个检查点")
+            return
+        if not messagebox.askyesno("删除检查点", "删掉检查点「%s」和它的备份？被记录的文件不会被改动。" % (it.get("title") or it["id"])):
+            return
+        res = checkpoints.drop(self.app.cfg, it["id"])
+        self.refresh()
+        self.app.toast(res.get("text", ""))
 
     def clear(self):
         if getattr(self.app, "busy", False):

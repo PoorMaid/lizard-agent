@@ -700,6 +700,10 @@ def checkpoint_restore(id="", path="", cfg=None):
     return checkpoints.restore(cfg, id, paths)
 
 
+def checkpoint_drop(id="", cfg=None):
+    return checkpoints.drop(cfg, id)
+
+
 def skill_list(cfg=None):
     return skills.brief(cfg)
 
@@ -881,6 +885,7 @@ TOOLS = {
     "checkpoint_list": {"desc": "列出自动文件检查点（只含 fs_write / fs_edit 改的文件与备份，shell 改的不含），参数 limit, session", "risky": False, "fn": checkpoint_list, "args": "limit, session"},
     "checkpoint_diff": {"desc": "预览某个检查点回滚后的差异（+ 是恢复后的内容，- 是会被移除的行），参数 id, path（可选，只预览一个文件）", "risky": False, "fn": checkpoint_diff, "args": "id, path"},
     "checkpoint_restore": {"desc": "把检查点里的文件回滚到改动前（会覆盖当前内容），参数 id, path（可选，只回滚这个文件，给相对/绝对路径或文件名）", "risky": True, "fn": checkpoint_restore, "args": "id, path"},
+    "checkpoint_drop": {"desc": "删除一个检查点及其备份（不改动被记录的文件），参数 id", "risky": True, "fn": checkpoint_drop, "args": "id"},
     "skill_list": {"desc": "列出本地技能（名字、描述、脚本）", "risky": False, "fn": skill_list, "args": ""},
     "skill_read": {"desc": "读一个技能的全文（用法、步骤、脚本说明），参数 name", "risky": False, "fn": skill_read, "args": "name"},
     "skill_run": {"desc": "跑技能目录里的脚本，参数 name, script, args, timeout", "risky": True, "fn": skill_run, "args": "name, script, args"},
@@ -983,7 +988,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle"):
+    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -997,7 +1002,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

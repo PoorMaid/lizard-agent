@@ -303,38 +303,61 @@ class Sessions(object):
     def title_of(self, sid, fallback=""):
         return (self.titles().get(sid) or fallback or sid)
 
-    def search(self, q, limit=80):
+    def search(self, q, limit=80, role=""):
         q = (q or "").strip().lower()
+        want = (role or "").strip().lower()
         items = self.list()
         if not q:
             return items[:limit]
         out = []
         for it in items:
-            hit = q in (it.get("title") or "").lower()
-            snippet = (it.get("title") or "") if hit else ""
-            if not hit:
+            title = it.get("title") or ""
+            title_hit = q in title.lower() and want in ("", "all", "title")
+            snippet = title if title_hit else ""
+            snippet_role = "title" if title_hit else ""
+            hits = 1 if title_hit else 0
+            body_hits = 0
+            last_ts = it.get("mtime") or 0
+            if want in ("", "all", "user", "assistant"):
                 try:
                     with open(self.path(it["id"]), "r", encoding="utf-8") as f:
                         for line in f:
-                            if q not in line.lower():
+                            low = line.lower()
+                            if q not in low:
                                 continue
-                            hit = True
                             try:
                                 rec = json.loads(line)
-                                text = (rec.get("text") or "").strip()
                             except Exception:
+                                rec = {}
+                            r = (rec.get("role") or "").strip().lower()
+                            if want in ("user", "assistant") and r != want:
+                                continue
+                            text = (rec.get("text") or "").strip()
+                            if not text:
                                 text = line.strip()
                             pos = text.lower().find(q)
-                            start = max(0, pos - 24)
-                            snippet = text[start:start + 96].replace("\n", " ").strip()
-                            if start:
-                                snippet = "…" + snippet
-                            break
+                            if pos < 0:
+                                continue
+                            body_hits += 1
+                            try:
+                                last_ts = max(last_ts, float(rec.get("ts") or 0))
+                            except Exception:
+                                pass
+                            if body_hits == 1:
+                                start = max(0, pos - 24)
+                                snippet = text[start:start + 96].replace("\n", " ").strip()
+                                snippet_role = r or "line"
+                                if start:
+                                    snippet = "…" + snippet
                 except Exception:
                     pass
-            if hit:
+            hits += body_hits
+            if hits:
                 extra = dict(it)
                 extra["snippet"] = snippet
+                extra["snippet_role"] = snippet_role
+                extra["hits"] = hits
+                extra["last_ts"] = last_ts
                 out.append(extra)
             if len(out) >= limit:
                 break

@@ -376,8 +376,34 @@ def restore(cfg, cid, paths=None):
     return {"ok": not bad, "text": "回滚检查点「%s」：%d 个文件已处理%s" % (item.get("title") or item["id"], len(done) + len(skipped), tail)}
 
 
+def stat(item):
+    files = item.get("files") or []
+    ready = 0
+    raw = 0
+    backup = 0
+    for f in files:
+        raw += int(f.get("size") or 0)
+        if _can_restore(f)[0]:
+            ready += 1
+        try:
+            backup += os.path.getsize(f.get("backup") or "")
+        except Exception:
+            pass
+    return {"files": len(files), "ready": ready, "raw": raw, "backup": backup, "blocked": len(files) - ready}
+
+
+def _size(n):
+    n = int(n or 0)
+    if n >= 1024 * 1024:
+        return "%.1fMB" % (n / 1048576.0)
+    if n >= 1024:
+        return "%.0fKB" % (n / 1024.0)
+    return "%dB" % n
+
+
 def describe(item):
     files = item.get("files") or []
+    st = stat(item)
     state = ""
     if item.get("restored"):
         n = item.get("restored_files")
@@ -385,7 +411,21 @@ def describe(item):
             state = "（已回滚）"
         else:
             state = "（回滚过 %s/%d 个文件）" % (n, len(files))
-    return "%s｜%s｜%d 个文件%s" % (time.strftime("%m-%d %H:%M", time.localtime(item.get("ts") or time.time())), item.get("title") or "（无标题）", len(files), state)
+    extra = "｜可回滚 %d/%d｜备份 %s" % (st["ready"], st["files"], _size(st["backup"]))
+    return "%s｜%s｜%d 个文件%s%s" % (time.strftime("%m-%d %H:%M", time.localtime(item.get("ts") or time.time())), item.get("title") or "（无标题）", len(files), extra, state)
+
+
+def drop(cfg, cid):
+    cid = (cid or "").strip().lstrip("#")
+    root = _root(cfg)
+    with LOCK:
+        items = _load(root)
+        keep = [it for it in items if it.get("id") != cid]
+        if len(keep) == len(items):
+            return {"ok": False, "text": "没有这个检查点：%s" % cid}
+        _drop_dir(root, cid)
+        _save(root, keep)
+    return {"ok": True, "text": "已删除检查点 #%s 及其备份（文件本身没动）" % cid}
 
 
 def clear(cfg):

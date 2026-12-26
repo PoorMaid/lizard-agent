@@ -1,10 +1,12 @@
 import asyncio
+import importlib
 import os
 import tempfile
 import threading
 import time
 
-_OCR_STATE = {"checked": False, "ok": False, "note": "", "langs": []}
+_OCR_STATE = {"checked": False, "ok": False, "note": "", "langs": [], "backend": ""}
+_BACKENDS = ("winsdk", "winrt")
 
 
 def _run_async(coro):
@@ -24,46 +26,69 @@ def _run_async(coro):
     return box.get("v")
 
 
-def ocr_status(force=False):
-    if _OCR_STATE["checked"] and not force:
-        return dict(_OCR_STATE)
-    _OCR_STATE["checked"] = True
+def _load_backend():
+    errors = []
+    for prefix in _BACKENDS:
+        try:
+            m_ocr = importlib.import_module(prefix + ".windows.media.ocr")
+            m_img = importlib.import_module(prefix + ".windows.graphics.imaging")
+            m_st = importlib.import_module(prefix + ".windows.storage")
+            return {
+                "name": prefix,
+                "OcrEngine": getattr(m_ocr, "OcrEngine"),
+                "BitmapDecoder": getattr(m_img, "BitmapDecoder"),
+                "StorageFile": getattr(m_st, "StorageFile"),
+                "FileAccessMode": getattr(m_st, "FileAccessMode"),
+            }
+        except Exception as e:
+            errors.append("%s: %s: %s" % (prefix, type(e).__name__, e))
+    raise RuntimeError("；".join(errors) or "没有可用的 WinRT OCR 绑定")
+
+
+def _langs(engine_cls):
+    names = []
     try:
-        from winsdk.windows.media.ocr import OcrEngine
-        langs = OcrEngine.get_available_recognizer_languages()
-        names = []
-        for l in langs:
+        for l in engine_cls.get_available_recognizer_languages():
             try:
                 names.append(l.language_tag)
             except Exception:
                 pass
+    except Exception:
+        pass
+    return names
+
+
+def ocr_status(force=False):
+    if _OCR_STATE["checked"] and not force:
+        return dict(_OCR_STATE)
+    _OCR_STATE.update({"checked": True, "ok": False, "note": "", "langs": [], "backend": ""})
+    try:
+        b = _load_backend()
+        names = _langs(b["OcrEngine"])
+        _OCR_STATE["backend"] = b["name"]
         _OCR_STATE["langs"] = names
-        eng = OcrEngine.try_create_from_user_profile_languages()
+        eng = b["OcrEngine"].try_create_from_user_profile_languages()
         if eng is None:
-            _OCR_STATE["ok"] = False
             _OCR_STATE["note"] = "系统没装 OCR 语言包（可用语言：%s）" % (", ".join(names) or "无")
         else:
             _OCR_STATE["ok"] = True
-            _OCR_STATE["note"] = "可用，语言：" + ", ".join(names[:6])
+            _OCR_STATE["note"] = "可用（%s），语言：%s" % (b["name"], ", ".join(names[:6]) or "系统默认")
     except Exception as e:
-        _OCR_STATE["ok"] = False
-        _OCR_STATE["note"] = "缺少 winsdk 绑定：%s" % type(e).__name__
+        _OCR_STATE["note"] = "OCR 绑定不可用：%s: %s" % (type(e).__name__, str(e)[:240])
     return dict(_OCR_STATE)
 
 
 def _ocr_file(path):
-    from winsdk.windows.media.ocr import OcrEngine
-    from winsdk.windows.graphics.imaging import BitmapDecoder
-    from winsdk.windows.storage import StorageFile, FileAccessMode
+    b = _load_backend()
 
     async def go():
-        f = await StorageFile.get_file_from_path_async(os.path.abspath(path))
-        stream = await f.open_async(FileAccessMode.READ)
-        decoder = await BitmapDecoder.create_async(stream)
+        f = await b["StorageFile"].get_file_from_path_async(os.path.abspath(path))
+        stream = await f.open_async(b["FileAccessMode"].READ)
+        decoder = await b["BitmapDecoder"].create_async(stream)
         bmp = await decoder.get_software_bitmap_async()
-        eng = OcrEngine.try_create_from_user_profile_languages()
+        eng = b["OcrEngine"].try_create_from_user_profile_languages()
         if eng is None:
-            raise RuntimeError("OCR 引擎不可用")
+            raise RuntimeError("OCR 引擎不可用（没有语言包）")
         res = await eng.recognize_async(bmp)
         return res.text or ""
 

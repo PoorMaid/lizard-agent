@@ -59,7 +59,7 @@ def test_registry():
 
 def test_tool_layer():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 61, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 62, len(tools.TOOLS))
     ck("tools.meta_sleep", tools.meta_of("sleep")["special"] is True)
     ck("tools.meta_cap", tools.meta_of("job_start").get("cap") is True)
     ck("tools.meta_image", not tools.meta_of("image_read").get("special"))
@@ -132,6 +132,11 @@ def test_sessions_and_cards():
     ck("sess.delete_record", s.delete_record("s1", "assistant", "旧回答") is True)
     ck("sess.deleted", [r["text"] for r in s.load("s1")] == ["旧问题"])
     ck("sess.delete_missing", s.delete_record("s1", "assistant", "没有") is False)
+    s.append("s1", {"role": "assistant", "text": "旧回答 再来一次", "ts": 3})
+    got = s.search("旧回答", 10)
+    ck("sess.search_hits", got and got[0]["hits"] == 1 and got[0]["snippet_role"] == "assistant", got)
+    ck("sess.search_title", s.search("旧问题", 10, "title")[0]["snippet_role"] == "title")
+    ck("sess.search_role", s.search("旧回答", 10, "user") == [])
 
     ck("card.brief_clip", toolcard.brief({"p": "x" * 300}).endswith("…"))
     ck("card.head_running", toolcard.head("sh_run", {"cmd": "dir"}, "运行中").startswith("▸ sh_run"))

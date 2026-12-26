@@ -36,6 +36,7 @@ from .ext import ExtPanel
 from .skills import SkillsPanel
 from .policy import PolicyPanel
 from .checkpoints import CheckpointsPanel
+from .search import SearchWindow
 from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
@@ -144,7 +145,7 @@ class App(tk.Tk):
         srow2.pack(fill="x", padx=theme.px(6), pady=(0, theme.px(8)))
         theme.button(srow2, "改名", self.rename_session, small=True).pack(side="left")
         theme.button(srow2, "导出", self.export_session, small=True).pack(side="left", padx=theme.px(4))
-        theme.button(srow2, "搜索", self.refresh_sessions, small=True).pack(side="right")
+        theme.button(srow2, "搜索", self.open_search, small=True).pack(side="right")
 
         center = theme.frame(body, bg=theme.BG)
         center.pack(side="left", fill="both", expand=True)
@@ -264,6 +265,17 @@ class App(tk.Tk):
         if self.sess_query:
             self.toast("找到 %d 个会话" % len(self.sess_items))
 
+    def open_search(self):
+        win = getattr(self, "search_win", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.lift()
+                win.focus_force()
+                return
+        except Exception:
+            pass
+        self.search_win = SearchWindow(self)
+
     def current_sid(self):
         sel = self.sess_list.curselection()
         if sel and sel[0] < len(self.sess_items):
@@ -377,7 +389,7 @@ class App(tk.Tk):
             ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
             ("session_new", "新建空会话（当前对话保留，不清空）", "", self._cap_session_new, "会话"),
             ("session_list", "列出本地会话：标题、消息数、id", "", self._cap_session_list, "会话"),
-            ("session_search", "按关键词搜本地会话正文和标题，参数 query, limit", "query, limit", self._cap_session_search, "会话"),
+            ("session_search", "按关键词搜本地会话正文和标题，参数 query, limit, scope(all|title|user|assistant)", "query, limit, scope", self._cap_session_search, "会话"),
             ("session_open", "打开某个会话，参数 query（id 或标题片段）", "query", self._cap_session_open, "会话"),
             ("session_rename", "改会话标题，参数 id, title", "id, title", self._cap_session_rename, "会话"),
             ("session_delete", "删除一个会话，参数 id", "id", self._cap_session_delete, "会话"),
@@ -458,12 +470,15 @@ class App(tk.Tk):
             limit = max(1, min(50, int(args.get("limit") or 10)))
         except Exception:
             limit = 10
-        items = self.sessions.search(q, limit)
+        scope = (args.get("scope") or "all").strip().lower()
+        if scope not in ("all", "title", "user", "assistant"):
+            scope = "all"
+        items = self.sessions.search(q, limit, scope)
         if not items:
             return {"ok": True, "text": "没搜到包含「%s」的会话。" % q}
         lines = ["包含「%s」的会话 %d 个：" % (q, len(items))]
         for s in items:
-            lines.append("- %s（%d 条）id=%s" % (s["title"], s["msgs"], s["id"]))
+            lines.append("- %s（%d 条，命中 %d）id=%s" % (s["title"], s["msgs"], s.get("hits") or 0, s["id"]))
             if s.get("snippet") and s["snippet"] != s["title"]:
                 lines.append("    %s" % s["snippet"])
         lines.append("要看内容用 session_open(query=id) 打开。")
@@ -1095,6 +1110,19 @@ class App(tk.Tk):
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
             self.cp_panel.refresh()
             return
+        if sub in ("drop", "del", "删"):
+            if self.busy:
+                self.toast("先等当前任务跑完")
+                return
+            if len(parts) < 2:
+                self.chat.append_system("用法：/checkpoint drop 检查点id")
+                return
+            if not messagebox.askyesno("删除检查点", "删掉检查点 #%s 和它的备份？被记录的文件不会被改动。" % parts[1]):
+                return
+            res = cplib.drop(self.cfg, parts[1])
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.cp_panel.refresh()
+            return
         if sub in ("clear", "清空"):
             if self.busy:
                 self.toast("先等当前任务跑完")
@@ -1105,7 +1133,7 @@ class App(tk.Tk):
             self.chat.append_system(res.get("text", ""))
             self.cp_panel.refresh()
             return
-        self.chat.append_system("用法：/checkpoint 列表、/checkpoint diff id [文件]、/checkpoint restore id [文件]、/checkpoint clear")
+        self.chat.append_system("用法：/checkpoint 列表、/checkpoint diff id [文件]、/checkpoint restore id [文件]、/checkpoint drop id、/checkpoint clear")
 
     def compact_now(self):
         if self.busy:
