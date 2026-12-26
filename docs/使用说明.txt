@@ -194,9 +194,11 @@ MCP 资源：服务除了工具还可能暴露资源（文档、数据），AI �
   钩子是本地命令，和软件同权限，别写来路不明的脚本。
 
 文件检查点：每轮里 AI 改文件（fs_write / fs_edit）前自动留快照，按轮分组，最多 30 个。
-  右栏「检查点」页看每轮改了哪些文件；点「回滚选中的检查点」恢复成改动前（会覆盖当前内容）。
-  命令：/checkpoint 列表、/checkpoint restore 检查点id、/checkpoint clear。
+  右栏「检查点」页看每轮改了哪些文件；文件列表可多选，只回滚其中几个，或点「回滚整个检查点」。
+  回滚前先点「预览差异」：+ 是恢复后会出现的行，- 是会被移除的行。
+  命令：/checkpoint 列表、/checkpoint diff 检查点id [文件]、/checkpoint restore 检查点id [文件]、/checkpoint clear。
   单文件超过 16MB 或单检查点超过 64MB 会标「太大未备份」，这部分回滚不了，其他文件不受影响。
+  全部检查点默认最多占 512MB，超了先淘汰最旧的；可在 config.json 的 checkpoints.max_total_mb 改。
   后台作业里的写文件也会单独记一个「后台：…」检查点。
   只覆盖 fs_write / fs_edit；用 sh_run 跑命令改出来的文件不会自动备份。
 

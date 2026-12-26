@@ -377,6 +377,7 @@ class App(tk.Tk):
             ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
             ("session_new", "新建空会话（当前对话保留，不清空）", "", self._cap_session_new, "会话"),
             ("session_list", "列出本地会话：标题、消息数、id", "", self._cap_session_list, "会话"),
+            ("session_search", "按关键词搜本地会话正文和标题，参数 query, limit", "query, limit", self._cap_session_search, "会话"),
             ("session_open", "打开某个会话，参数 query（id 或标题片段）", "query", self._cap_session_open, "会话"),
             ("session_rename", "改会话标题，参数 id, title", "id, title", self._cap_session_rename, "会话"),
             ("session_delete", "删除一个会话，参数 id", "id", self._cap_session_delete, "会话"),
@@ -447,6 +448,25 @@ class App(tk.Tk):
         lines = ["本地会话 %d 个：" % len(items)]
         for s in items[:40]:
             lines.append("- %s（%d 条）id=%s" % (s["title"], s["msgs"], s["id"]))
+        return {"ok": True, "text": "\n".join(lines)}
+
+    def _cap_session_search(self, args):
+        q = (args.get("query") or "").strip()
+        if not q:
+            return {"ok": False, "text": "要 query 参数（搜会话标题或正文）"}
+        try:
+            limit = max(1, min(50, int(args.get("limit") or 10)))
+        except Exception:
+            limit = 10
+        items = self.sessions.search(q, limit)
+        if not items:
+            return {"ok": True, "text": "没搜到包含「%s」的会话。" % q}
+        lines = ["包含「%s」的会话 %d 个：" % (q, len(items))]
+        for s in items:
+            lines.append("- %s（%d 条）id=%s" % (s["title"], s["msgs"], s["id"]))
+            if s.get("snippet") and s["snippet"] != s["title"]:
+                lines.append("    %s" % s["snippet"])
+        lines.append("要看内容用 session_open(query=id) 打开。")
         return {"ok": True, "text": "\n".join(lines)}
 
     def _find_sessions(self, query):
@@ -1054,16 +1074,24 @@ class App(tk.Tk):
             self.chat.append_system("\n".join(lines))
             return
         sub = parts[0].lower()
+        if sub in ("diff", "预览", "preview"):
+            if len(parts) < 2:
+                self.chat.append_system("用法：/checkpoint diff 检查点id [文件路径或文件名]")
+                return
+            res = cplib.diff_checkpoint(self.cfg, parts[1], parts[2:] or None)
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            return
         if sub in ("restore", "回滚", "undo"):
             if self.busy:
                 self.toast("先等当前任务跑完")
                 return
             if len(parts) < 2:
-                self.chat.append_system("用法：/checkpoint restore 检查点id")
+                self.chat.append_system("用法：/checkpoint restore 检查点id [文件路径或文件名]")
                 return
-            if not messagebox.askyesno("回滚检查点", "把检查点 #%s 里的文件恢复成改动前？当前内容会被覆盖。" % parts[1]):
+            target = ("选中的 %d 个文件" % len(parts[2:])) if len(parts) > 2 else "全部文件"
+            if not messagebox.askyesno("回滚检查点", "把检查点 #%s 的%s恢复成改动前？当前内容会被覆盖。" % (parts[1], target)):
                 return
-            res = cplib.restore(self.cfg, parts[1])
+            res = cplib.restore(self.cfg, parts[1], parts[2:] or None)
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
             self.cp_panel.refresh()
             return
@@ -1077,7 +1105,7 @@ class App(tk.Tk):
             self.chat.append_system(res.get("text", ""))
             self.cp_panel.refresh()
             return
-        self.chat.append_system("用法：/checkpoint 列表、/checkpoint restore id、/checkpoint clear")
+        self.chat.append_system("用法：/checkpoint 列表、/checkpoint diff id [文件]、/checkpoint restore id [文件]、/checkpoint clear")
 
     def compact_now(self):
         if self.busy:

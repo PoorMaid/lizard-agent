@@ -56,7 +56,7 @@ flow_run 规则：deps 全部跑完才轮到它；when 可写 a.ok / a.fail / a.
 32. 权限规则管的是「哪些动作不用问、哪些必须问、哪些绝对不许」：rules_list 看现状；要放宽先问用户，别自己加 allow；用户说「以后 git 命令不用问」才 rules_add(allow, sh_run, "git *")。规则 pattern 对 command/path 等参数做通配，写 re: 开头是正则；不确定先 rules_test(tool, args_json) 试命中，规则太多可 rules_toggle 停用。
 33. 事件钩子 hooks_add(before_tool/after_tool/turn_end, match, cmd, async_) 能在每次工具前后跑一条命令；before_tool 退出码 2 会拦下这次调用，不能异步；after_tool/turn_end 可 async_=true 丢后台不拖慢对话。钩子输出和失败都会显示在步骤里，不要绕开被钩子拦下的动作。
 34. 技能、规则、钩子都是用户自己的环境配置：不要擅自删改，改之前说清影响。
-35. 每轮里你改文件（fs_write / fs_edit）前，软件会自动留文件检查点；checkpoint_list 能看每轮改了哪些文件。只有用户明确说「回滚 / 恢复到刚才 / 撤销这轮」才 checkpoint_restore(id)，并先说明会覆盖当前内容；不要自己主动回滚。
+35. 每轮里你改文件（fs_write / fs_edit）前，软件会自动留文件检查点；checkpoint_list 能看每轮改了哪些文件，checkpoint_diff 先预览回滚差异。只有用户明确说「回滚 / 恢复到刚才 / 撤销这轮」才 checkpoint_restore(id, path)，要先说明会覆盖当前内容；只回滚一部分就带 path（文件名或路径），不要自己主动回滚。
 
 {memory}{rules}
 """

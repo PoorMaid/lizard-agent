@@ -171,11 +171,38 @@ def test_checkpoints():
     cfg.set("checkpoints", {"dir": os.path.join(d, "cp"), "enabled": True})
     ck("checkpoints.clear", checkpoints.clear(cfg)["ok"] and checkpoints.list_checkpoints(cfg) == [])
     ck("checkpoints.tool_list", "检查点" in tools.run("checkpoint_list", {}, cfg=cfg)["text"])
+    a = os.path.join(d, "a.txt")
+    b = os.path.join(d, "b.txt")
+    with open(a, "w", encoding="utf-8") as f:
+        f.write("one")
+    with open(b, "w", encoding="utf-8") as f:
+        f.write("bee")
+    cp4 = checkpoints.begin(cfg, "s2", "两个文件")
+    checkpoints.snap(cp4, a)
+    checkpoints.snap(cp4, b)
+    with open(a, "w", encoding="utf-8") as f:
+        f.write("two")
+    with open(b, "w", encoding="utf-8") as f:
+        f.write("buzz")
+    checkpoints.finish(cp4, "改两个")
+    dv = checkpoints.diff_checkpoint(cfg, cp4["id"], "a.txt")
+    ck("checkpoints.diff", dv["ok"] and "-two" in dv["text"] and "+one" in dv["text"], dv)
+    res = checkpoints.restore(cfg, cp4["id"], "a.txt")
+    ck("checkpoints.restore_one", res["ok"] and open(a, encoding="utf-8").read() == "one" and open(b, encoding="utf-8").read() == "buzz", res)
+    ck("checkpoints.partial_describe", "1/2" in checkpoints.describe(checkpoints.get(cfg, cp4["id"])))
+    ck("checkpoints.restore_missing", checkpoints.restore(cfg, cp4["id"], "nope.txt")["ok"] is False)
+    res = checkpoints.restore(cfg, cp4["id"])
+    ck("checkpoints.restore_rest", res["ok"] and open(b, encoding="utf-8").read() == "bee", res)
+    ck("checkpoints.tool_diff", "文件：" in tools.run("checkpoint_diff", {"id": cp4["id"], "path": "a.txt"}, cfg=cfg)["text"])
+    items = [{"id": "a", "files": [{"size": 4, "backup": "a"}]}, {"id": "b", "files": [{"size": 4, "backup": "b"}]}]
+    checkpoints._prune(os.path.join(d, "cp"), items, 10, 5)
+    ck("checkpoints.total_cap", len(items) == 1 and items[0]["id"] == "b")
+    checkpoints.clear(cfg)
 
 
 def test_tools():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 60, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 61, len(tools.TOOLS))
     ck("tools.skill_meta", tools.meta_of("skill_run")["risky"] is True)
     ck("tools.skill_list", "文件体检" in tools.run("skill_list", {}, cfg=cfg)["text"])
     ck("tools.rules_add", tools.run("rules_add", {"action": "allow", "tool": "fs_read", "pattern": "*.md"}, cfg=cfg)["ok"])

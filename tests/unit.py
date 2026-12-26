@@ -34,11 +34,11 @@ def test_config():
     st.set("temperature", "abc")
     st.validate()
     ck("config.bad_value", abs(st.get_float("temperature") - 0.6) < 1e-6)
-    ck("config.version", int(st.get("config_version")) == 9)
+    ck("config.version", int(st.get("config_version")) == 10)
     ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
     ck("config.ext_default", isinstance(st.get("schedule"), dict) and isinstance(st.get("plugins"), dict) and isinstance(st.get("update"), dict) and (st.get("hotkey") or {}).get("key") == "ctrl+alt+l")
-    ck("config.tool_count", len(tools.TOOLS) == 60, len(tools.TOOLS))
+    ck("config.tool_count", len(tools.TOOLS) == 61, len(tools.TOOLS))
     ck("config.admin_default", isinstance(st.get("skills"), dict) and "seeded" in st.get("skills") and isinstance(st.get("hooks"), dict) and st.get("hooks", {}).get("enabled") is True and isinstance(st.get("checkpoints"), dict) and st.get("checkpoints", {}).get("enabled") is True)
 
 
@@ -51,6 +51,7 @@ def test_sessions():
     ck("session.list", s.list()[0]["title"] == "日志整理")
     ck("session.search_title", len(s.search("日志")) == 1)
     ck("session.search_body", len(s.search("timeouterror")) == 1)
+    ck("session.search_snippet", "TimeoutError" in s.search("timeouterror")[0].get("snippet", ""))
     p = s.export_md("s1", os.path.join(d, "a.md"))
     body = open(p, encoding="utf-8").read()
     ck("session.export", "# 日志整理" in body and "TimeoutError" in body)

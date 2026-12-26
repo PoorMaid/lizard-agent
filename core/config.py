@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 9
+CONFIG_VERSION = 10
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -40,7 +40,7 @@ DEFAULTS = {
     "skills": {"dir": "", "seeded": False, "off": []},
     "rules": [],
     "hooks": {"enabled": True, "items": []},
-    "checkpoints": {"enabled": True, "dir": "", "max": 30},
+    "checkpoints": {"enabled": True, "dir": "", "max": 30, "max_total_mb": 512},
     "update": {"auto_check": True, "last_check": 0},
     "hotkey": {"enabled": True, "key": "ctrl+alt+l"},
     "workdir": "",
@@ -311,17 +311,31 @@ class Sessions(object):
         out = []
         for it in items:
             hit = q in (it.get("title") or "").lower()
+            snippet = (it.get("title") or "") if hit else ""
             if not hit:
                 try:
                     with open(self.path(it["id"]), "r", encoding="utf-8") as f:
                         for line in f:
-                            if q in line.lower():
-                                hit = True
-                                break
+                            if q not in line.lower():
+                                continue
+                            hit = True
+                            try:
+                                rec = json.loads(line)
+                                text = (rec.get("text") or "").strip()
+                            except Exception:
+                                text = line.strip()
+                            pos = text.lower().find(q)
+                            start = max(0, pos - 24)
+                            snippet = text[start:start + 96].replace("\n", " ").strip()
+                            if start:
+                                snippet = "…" + snippet
+                            break
                 except Exception:
                     pass
             if hit:
-                out.append(it)
+                extra = dict(it)
+                extra["snippet"] = snippet
+                out.append(extra)
             if len(out) >= limit:
                 break
         return out
