@@ -29,10 +29,53 @@ class ChatView(tk.Frame):
         self.text.tag_configure("err", foreground=theme.ERR, lmargin1=theme.px(14), lmargin2=theme.px(14), spacing3=theme.px(6))
         self.text.tag_configure("warn", foreground=theme.WARN, lmargin1=theme.px(14), lmargin2=theme.px(14))
         self.text.tag_configure("rule", foreground=theme.LINE)
+        self.text.tag_configure("h2", foreground=theme.TEXT, font=theme.FONTS["h2"], lmargin1=theme.px(14), lmargin2=theme.px(14), spacing1=theme.px(6))
         self.buf = ""
         self.flush_job = None
         self.stream_start = None
+        self.think_idx = None
+        self.think_job = None
+        self.think_t0 = 0.0
         self._welcome()
+
+    def thinking_start(self):
+        self.thinking_stop()
+        self.think_t0 = time.time()
+        self.text.configure(state="normal")
+        self.think_idx = self.text.index("end-1c")
+        self.text.insert("end", "▍思考中 0s", "meta")
+        self.text.configure(state="disabled")
+        self.text.see("end")
+        self._think_tick()
+
+    def _think_tick(self):
+        if self.think_idx is None:
+            return
+        sec = int(time.time() - self.think_t0)
+        try:
+            self.text.configure(state="normal")
+            self.text.delete(self.think_idx, "end")
+            self.text.insert(self.think_idx, "▍思考中 %ds" % sec, "meta")
+            self.text.configure(state="disabled")
+        except Exception:
+            pass
+        self.think_job = self.after(1000, self._think_tick)
+
+    def thinking_stop(self):
+        if self.think_job is not None:
+            try:
+                self.after_cancel(self.think_job)
+            except Exception:
+                pass
+            self.think_job = None
+        if self.think_idx is not None:
+            try:
+                self.text.configure(state="normal")
+                self.text.delete(self.think_idx, "end")
+                self.text.configure(state="disabled")
+            except Exception:
+                pass
+            self.think_idx = None
 
     def _welcome(self):
         self.text.configure(state="normal")
@@ -76,6 +119,7 @@ class ChatView(tk.Frame):
         self.text.see("end")
 
     def stream_append(self, piece):
+        self.thinking_stop()
         self.buf += piece
         if self.flush_job is None:
             self.flush_job = self.after(70, self._flush)
@@ -102,6 +146,7 @@ class ChatView(tk.Frame):
         self._flush()
 
     def stream_reset(self):
+        self.thinking_stop()
         self.flush_now()
         if not self.stream_start:
             return
@@ -113,6 +158,32 @@ class ChatView(tk.Frame):
             pass
         self.stream_start = None
         self.buf = ""
+
+    def render_formatted(self, text):
+        self.thinking_stop()
+        self.flush_now()
+        if self.stream_start:
+            self.text.configure(state="normal")
+            self.text.delete(self.stream_start, "end")
+            self.text.configure(state="disabled")
+        self.text.configure(state="normal")
+        in_code = False
+        for line in (text or "").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code:
+                self.text.insert("end", line + "\n", "code")
+                continue
+            if stripped.startswith("#"):
+                self.text.insert("end", stripped.lstrip("#").strip() + "\n", "h2")
+                continue
+            clean = line.replace("**", "").replace("`", "")
+            self.text.insert("end", clean + "\n", "body")
+        self.text.configure(state="disabled")
+        self.stream_start = None
+        self.text.see("end")
 
     def end_assistant(self, meta=""):
         self.flush_now()
@@ -163,6 +234,9 @@ class Composer(tk.Frame):
         bar.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(8)))
         theme.button(bar, "＋ 文件", self.pick_files, small=True).pack(side="left")
         theme.button(bar, "读屏幕", self.quick_screen, small=True).pack(side="left", padx=theme.px(6))
+        self.retry_btn = theme.button(bar, "重试上次", self.retry_last, small=True)
+        self.retry_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.retry_btn.configure(state="disabled")
         theme.button(bar, "清空对话", self.clear_chat, small=True).pack(side="right")
         theme.label(bar, "Enter 发送 · Shift+Enter 换行", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
         self.text.focus_set()
@@ -219,6 +293,9 @@ class Composer(tk.Frame):
 
     def stop_now(self):
         self.app.stop()
+
+    def retry_last(self):
+        self.app.retry_last()
 
     def set_busy(self, busy):
         self.send_btn.configure(state="disabled" if busy else "normal")

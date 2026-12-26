@@ -247,6 +247,7 @@ class App(tk.Tk):
         self.chat.start_assistant()
         self.busy = True
         self.composer.set_busy(True)
+        self.last_req = {"text": text, "files": list(files or [])}
 
         io = IO()
         io.on_stream = lambda p: self.q.put(("stream", p))
@@ -286,6 +287,17 @@ class App(tk.Tk):
             self.agent.stop()
             self.toast("已请求停止")
 
+    def retry_last(self):
+        if self.busy:
+            self.toast("任务还在跑")
+            return
+        req = getattr(self, "last_req", None)
+        if not req:
+            self.toast("没有可重试的内容")
+            return
+        self.chat.append_system("重试上一条请求")
+        self.send(req.get("text") or "", req.get("files") or [])
+
     def pump(self):
         try:
             for _ in range(80):
@@ -308,12 +320,17 @@ class App(tk.Tk):
         elif kind == "step":
             self.steps.add(payload)
             self.work.add(payload)
+            if payload.get("kind") == "llm":
+                self.chat.thinking_start()
+            else:
+                self.chat.thinking_stop()
             self.update_status()
         elif kind == "tool":
             pass
         elif kind == "tool_result":
             pass
         elif kind == "final":
+            self.chat.render_formatted(payload)
             self.chat.end_assistant()
             self.sessions.append(self.session_id, {"role": "assistant", "text": payload, "ts": int(time.time())})
             self.refresh_sessions()
@@ -327,6 +344,10 @@ class App(tk.Tk):
             self.chat.stream_reset()
             self.chat.append_error(payload)
             self.work.end_turn(False)
+            try:
+                self.composer.retry_btn.configure(state="normal")
+            except Exception:
+                pass
         elif kind == "retry":
             n, e, w = payload
             self.chat.append_warn("第 %d 次重试：%s（等 %.0fs）" % (n, e, w))
@@ -345,6 +366,7 @@ class App(tk.Tk):
 
             ApproveDialog(self, name, args, done)
         elif kind == "end":
+            self.chat.thinking_stop()
             self.busy = False
             self.composer.set_busy(False)
             self.update_status()

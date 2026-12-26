@@ -99,17 +99,36 @@ class Agent(object):
                     c.on_error("已停止")
                 return
             buf = {"text": ""}
+            state = {"mode": "unknown"}
 
             def on_delta(piece):
                 buf["text"] += piece
-                if c.on_stream:
+                if state["mode"] == "unknown":
+                    head = buf["text"].lstrip()
+                    if not head:
+                        return
+                    if head[0] in "`{":
+                        state["mode"] = "tool"
+                        return
+                    state["mode"] = "text"
+                    if c.on_stream:
+                        c.on_stream(buf["text"])
+                    return
+                if state["mode"] == "text" and c.on_stream:
                     c.on_stream(piece)
+
+            def on_retry(n, err, wait):
+                buf["text"] = ""
+                state["mode"] = "unknown"
+                if c.on_stream_reset:
+                    c.on_stream_reset()
+                self._retry_cb()(n, err, wait)
 
             t0 = time.time()
             if c.on_step:
                 c.on_step({"kind": "llm", "title": "第 %d 步 · 模型思考" % (step + 1), "detail": "provider=%s model=%s" % (provider.key, self.cfg.get("model")), "ok": True})
             try:
-                res = self.runner.call(provider, messages, on_delta=on_delta, cancel=self.cancel, on_retry=self._retry_cb())
+                res = self.runner.call(provider, messages, on_delta=on_delta, cancel=self.cancel, on_retry=on_retry)
             except providers.ProviderError as e:
                 if c.on_stream_reset:
                     c.on_stream_reset()
@@ -123,10 +142,11 @@ class Agent(object):
             if c.on_step:
                 c.on_step({"kind": "llm_done", "title": "第 %d 步 · 用时 %.1fs" % (step + 1, cost), "detail": (raw.strip()[:400] or "(空)"), "ok": True, "cost": cost})
             if call is None:
-                if c.on_stream_reset:
-                    c.on_stream_reset()
-                if c.on_stream:
-                    c.on_stream(raw)
+                if state["mode"] != "text":
+                    if c.on_stream_reset:
+                        c.on_stream_reset()
+                    if c.on_stream:
+                        c.on_stream(raw)
                 if c.on_stream_done:
                     c.on_stream_done(raw)
                 final_text = raw.strip()

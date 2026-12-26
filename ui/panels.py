@@ -10,9 +10,6 @@ def style_ttk(root):
         st.theme_use("clam")
     except Exception:
         pass
-    st.configure("Treeview", background=theme.PANEL, fieldbackground=theme.PANEL, foreground=theme.TEXT, rowheight=theme.px(24), borderwidth=0, font=theme.FONTS["small"])
-    st.configure("Treeview.Heading", background=theme.PANEL2, foreground=theme.SUB, relief="flat", font=theme.FONTS["small"])
-    st.map("Treeview", background=[("selected", "#26455c")], foreground=[("selected", "#ffffff")])
     st.configure("TNotebook", background=theme.PANEL, borderwidth=0)
     st.configure("TNotebook.Tab", background=theme.PANEL2, foreground=theme.SUB, padding=(theme.px(12), theme.px(6)), font=theme.FONTS["small"])
     st.map("TNotebook.Tab", background=[("selected", theme.CARD)], foreground=[("selected", theme.ACCENT)])
@@ -28,43 +25,41 @@ class StepsPanel(tk.Frame):
         top.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(4)))
         theme.label(top, "每步可见：思考 / 工具 / 结果 / 重试", "tiny", fg=theme.DIM).pack(side="left")
         theme.button(top, "清空", self.clear, small=True).pack(side="right")
-        cols = ("no", "kind", "title", "cost")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=8)
-        for c, w, t in (("no", 36, "#"), ("kind", 66, "类型"), ("title", 200, "动作"), ("cost", 56, "耗时")):
-            self.tree.heading(c, text=t)
-            self.tree.column(c, width=theme.px(w), anchor="w", stretch=(c == "title"))
-        self.tree.pack(fill="both", expand=True, padx=theme.px(8))
-        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.listbox = tk.Listbox(self, bg=theme.PANEL, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
+        self.listbox.pack(fill="both", expand=True, padx=theme.px(8))
+        self.listbox.tag_configure("bad", foreground=theme.ERR)
+        self.listbox.tag_configure("dim", foreground=theme.DIM)
+        self.listbox.bind("<<ListboxSelect>>", self.on_select)
         self.detail = theme.text_widget(self, height=9, mono=True)
         self.detail.pack(fill="both", expand=True, padx=theme.px(8), pady=(theme.px(6), theme.px(8)))
         self.detail.configure(state="disabled")
         self.n = 0
-        self.data = {}
+        self.data = []
 
     def add(self, item):
         self.n += 1
-        cost = "%.1fs" % item["cost"] if item.get("cost") else ""
-        iid = self.tree.insert("", "end", values=(self.n, item.get("kind", ""), (item.get("title") or "")[:80], cost))
-        self.data[iid] = item
-        self.tree.see(iid)
-        if not item.get("ok", True):
-            self.tree.tag_configure("bad", foreground=theme.ERR)
-            self.tree.item(iid, tags=("bad",))
+        cost = " %.1fs" % item["cost"] if item.get("cost") else ""
+        line = "%2d  %-8s %s%s" % (self.n, item.get("kind", ""), (item.get("title") or "")[:44], cost)
+        tag = () if item.get("ok", True) else ("bad",)
+        self.listbox.insert("end", line)
+        if tag:
+            self.listbox.itemconfigure("end", foreground=theme.ERR)
+        self.data.append(item)
+        self.listbox.see("end")
 
     def on_select(self, _e=None):
-        sel = self.tree.selection()
+        sel = self.listbox.curselection()
         if not sel:
             return
-        item = self.data.get(sel[0]) or {}
+        item = self.data[sel[0]] if sel[0] < len(self.data) else {}
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
         self.detail.insert("1.0", item.get("detail") or "")
         self.detail.configure(state="disabled")
 
     def clear(self):
-        for i in self.tree.get_children():
-            self.tree.delete(i)
-        self.data = {}
+        self.listbox.delete(0, "end")
+        self.data = []
         self.n = 0
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
