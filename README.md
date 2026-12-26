@@ -1,6 +1,6 @@
 # 蜥蜴AI Agent
 
-最新版本：v1.14.2（Windows 单文件 exe，GitHub Actions 构建，含 winsdk OCR、PIL 截屏、离线语音识别与在线自然音色合成、文件检查点回滚）
+最新版本：v1.14.3（Windows 单文件 exe，GitHub Actions 构建，含 winsdk OCR、PIL 截屏、离线语音识别与在线自然音色合成、文件检查点回滚）
 
 Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
 

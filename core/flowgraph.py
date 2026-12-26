@@ -3,7 +3,7 @@ import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
-from . import tools, workspace
+from . import checkpoints, tools, workspace
 from .logs import LOG
 
 MAX_NODES = 12

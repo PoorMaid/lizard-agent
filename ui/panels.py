@@ -27,8 +27,6 @@ class StepsPanel(tk.Frame):
         theme.button(top, "清空", self.clear, small=True).pack(side="right")
         self.listbox = tk.Listbox(self, bg=theme.PANEL, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
         self.listbox.pack(fill="both", expand=True, padx=theme.px(8))
-        self.listbox.tag_configure("bad", foreground=theme.ERR)
-        self.listbox.tag_configure("dim", foreground=theme.DIM)
         self.listbox.bind("<<ListboxSelect>>", self.on_select)
         self.detail = theme.text_widget(self, height=9, mono=True)
         self.detail.pack(fill="both", expand=True, padx=theme.px(8), pady=(theme.px(6), theme.px(8)))
