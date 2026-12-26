@@ -1,7 +1,5 @@
 import time
 import tkinter as tk
-from tkinter import ttk
-
 from . import theme
 
 
@@ -33,10 +31,11 @@ class SearchWindow(tk.Toplevel):
         self.q = theme.entry(bar, width=30)
         self.q.pack(side="left", fill="x", expand=True, ipady=theme.px(4))
         self.q.bind("<Return>", lambda e: self.run_search())
-        self.scope = ttk.Combobox(bar, values=[x[0] for x in SCOPES], state="readonly", width=8, font=theme.FONTS["small"])
-        self.scope.current(0)
+        self.scope_val = tk.StringVar(self, value=SCOPES[0][0])
+        self.scope = tk.OptionMenu(bar, self.scope_val, *[x[0] for x in SCOPES], command=lambda v: self.run_search())
+        self.scope.configure(bg=theme.CARD, fg=theme.TEXT, activebackground=theme.PANEL2, activeforeground=theme.TEXT, relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], padx=theme.px(6), pady=theme.px(3))
+        self.scope["menu"].configure(bg=theme.PANEL2, fg=theme.TEXT, activebackground=theme.ACCENT, activeforeground="#07130c", font=theme.FONTS["small"], tearoff=0)
         self.scope.pack(side="left", padx=theme.px(6))
-        self.scope.bind("<<ComboboxSelected>>", lambda e: self.run_search())
         theme.button(bar, "搜索", self.run_search, kind="primary", small=True).pack(side="left")
 
         self.list = tk.Listbox(self, bg=theme.PANEL2, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
@@ -70,8 +69,11 @@ class SearchWindow(tk.Toplevel):
             pass
 
     def _scope(self):
-        idx = self.scope.current()
-        return SCOPES[idx][1] if 0 <= idx < len(SCOPES) else "all"
+        name = self.scope_val.get()
+        for label, value in SCOPES:
+            if label == name:
+                return value
+        return "all"
 
     def _move(self, step):
         if not self.items:
