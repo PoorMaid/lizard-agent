@@ -47,7 +47,10 @@ class AskDialog(tk.Toplevel):
         self.on_done = on_done
         self.answers = {}
         self.options = {}
-        self.title(spec.get("title") or "需要你选一下")
+        total = int(spec.get("total") or 0)
+        idx = int(spec.get("index") or 0)
+        self.step_note = ("第 %d/%d 张 · " % (idx, total)) if total > 1 else ""
+        self.title(self.step_note + (spec.get("title") or "需要你选一下"))
         self.configure(bg=theme.PANEL)
         self.transient(master)
         w = theme.px(600)
@@ -61,8 +64,8 @@ class AskDialog(tk.Toplevel):
             self.geometry("%dx%d" % (w, h))
         self.minsize(theme.px(520), theme.px(300))
 
-        theme.label(self, spec.get("title") or "需要你选一下", "h1", bg=theme.PANEL).pack(anchor="w", padx=theme.px(16), pady=(theme.px(14), theme.px(2)))
-        theme.label(self, "AI 需要你定一下方向。选完它会照着继续做。", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(16))
+        theme.label(self, self.step_note + (spec.get("title") or "需要你选一下"), "h1", bg=theme.PANEL).pack(anchor="w", padx=theme.px(16), pady=(theme.px(14), theme.px(2)))
+        theme.label(self, "AI 需要你定一下方向。选完它会照着继续做。" + ("还有下一张等着。" if total > 1 and idx < total else ""), "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(16))
 
         area = theme.frame(self, bg=theme.PANEL)
         area.pack(fill="both", expand=True, padx=theme.px(12), pady=theme.px(8))

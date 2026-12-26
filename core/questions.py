@@ -1,5 +1,9 @@
+import re
+
 MAX_QUESTIONS = 4
+MAX_SETS = 4
 MAX_OPTIONS = 4
+PLACEHOLDER = re.compile(r"^(?:[A-Za-z]|[0-9]|选项\s*\d|方案\s*\d|option\s*\d)$", re.I)
 
 
 def _clean(s, limit=200):
@@ -26,8 +30,9 @@ def normalize(spec):
                 opts.append({"label": _clean(o.get("label"), 40), "desc": _clean(o.get("desc") or o.get("description"), 160)})
         for o in opts:
             lab = o["label"]
-            if o["desc"] and (len(lab) <= 2 or lab.isdigit()):
+            if o["desc"] and PLACEHOLDER.match(lab):
                 o["label"] = o["desc"][:24]
+                o["desc"] = ""
         opts = [o for o in opts if o["label"]]
         uniq = []
         for o in opts:
@@ -44,6 +49,20 @@ def normalize(spec):
             "note": bool(item.get("note")),
         })
     return {"title": title, "questions": qs}
+
+
+def normalize_batch(raw):
+    sets = raw.get("asks") if isinstance(raw, dict) else raw
+    if isinstance(sets, dict):
+        sets = [sets]
+    if not isinstance(sets, list):
+        return []
+    out = []
+    for s in sets[:MAX_SETS]:
+        spec = normalize(s)
+        if spec["questions"]:
+            out.append(spec)
+    return out
 
 
 def is_valid(spec):

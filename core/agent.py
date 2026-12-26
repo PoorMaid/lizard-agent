@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from . import context, engines, errors, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
+from . import context, engines, errors, flowgraph, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
 from .logs import LOG
 from .memory import MEM
 from .runner import Cancel, limit_text, Runner, trim_messages
@@ -26,6 +26,7 @@ class IO(object):
         self.on_usage = None
         self.on_digest = None
         self.on_failover = None
+        self.on_flow = None
         self.approve = None
         self.ask = None
         self.plan = None
@@ -238,12 +239,35 @@ class Agent(object):
                 break
             if c.on_stream_reset:
                 c.on_stream_reset()
+            batch = toolparse.calls(raw)
+            if len(batch) >= 2 and all((b.get("tool") in tools.TOOLS and not tools.TOOLS[b["tool"]].get("special")) for b in batch[:4]):
+                fixed = batch[:4]
+                self._note("一条消息里下发了 %d 个动作，逐个执行" % len(fixed), "、".join(b.get("tool") or "?" for b in fixed))
+                messages.append({"role": "assistant", "content": raw.strip()[:2000]})
+                lines = []
+                for item in fixed:
+                    n2 = item.get("tool") or ""
+                    a2 = item.get("args") or {}
+                    sig2 = toolparse.signature(n2, a2)
+                    if seen.get(sig2):
+                        lines.append("【%s】\n同样的参数刚调过，结果看上一次，别重复。" % n2)
+                        continue
+                    seen[sig2] = 1
+                    if c.on_tool:
+                        c.on_tool({"tool": n2, "args": a2})
+                    ok2, obs2 = self._exec(n2, a2)
+                    if c.on_tool_result:
+                        c.on_tool_result({"tool": n2, "ok": ok2, "text": obs2})
+                    self._note("%s %s" % ("✓" if ok2 else "✗", n2), obs2[:1000], ok2)
+                    lines.append("【%s】\n%s" % (n2, obs2[:4000]))
+                messages.append({"role": "user", "content": "【工具观察·一批 %d 个】\n%s" % (len(lines), "\n\n".join(lines))})
+                continue
             name = call.get("tool") or ""
             args = call.get("args") or {}
             if c.on_tool:
                 c.on_tool({"tool": name, "args": args})
             messages.append({"role": "assistant", "content": raw.strip()})
-            sig = name + "|" + json.dumps(args, ensure_ascii=False, sort_keys=True)[:400]
+            sig = toolparse.signature(name, args)
             seen[sig] = seen.get(sig, 0) + 1
             if seen[sig] >= 2:
                 repeats += 1
@@ -271,19 +295,7 @@ class Agent(object):
                     self._note("%s %s" % ("✓" if ok else "✗", name), obs[:1200], ok)
                     messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs[:8000])})
                     continue
-                if policy.blocked_by_plan(self.cfg, name, meta):
-                    allowed = False
-                    obs = "现在是计划模式，只允许读和查。先跟用户确认方案，等切回执行模式再动手。"
-                elif policy.needs_approval(self.cfg, name, meta):
-                    allowed = self._ask(name, args)
-                if not allowed:
-                    ok = False
-                    obs = "用户拒绝执行 %s，请换不需要这个动作的方案，或先问用户" % name
-                else:
-                    with workspace.scope(project.workdir(self.cfg)):
-                        out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
-                    ok = bool(out.get("ok"))
-                    obs = out.get("text") or ""
+                ok, obs = self._exec(name, args)
             if c.on_tool_result:
                 c.on_tool_result({"tool": name, "ok": ok, "text": obs})
             self._note("%s %s" % ("✓" if ok else "✗", name or "未命名"), obs[:1200], ok)
@@ -358,6 +370,57 @@ class Agent(object):
                 return "（失败）提问没弹出来：%s" % e
             self._asked += 1
             return questions.payload_for_model(spec, res.get("answers") or {}, bool(res.get("skipped")))
+        if name == "ask_batch":
+            if self._asked >= 1:
+                return "（不要再问）这一轮已经问过用户了。按已有选择继续；真要再问，就把问题写进最终回答里让用户回。"
+            sets = questions.normalize_batch(args)
+            if not sets:
+                return "（失败）没有有效问题。要写成 {\"asks\":[{\"title\":\"…\",\"questions\":[{\"question\":\"…\",\"options\":[{\"label\":\"…\",\"desc\":\"…\"}]}]}]}，最多 4 组、每组最多 4 问、每问 2~4 个选项。"
+            if not c.ask:
+                return "（失败）当前界面不支持弹窗提问，自己按最合理的方式继续。"
+            self._asked += 1
+            out = []
+            for i, spec in enumerate(sets):
+                payload = dict(spec)
+                payload["index"] = i + 1
+                payload["total"] = len(sets)
+                try:
+                    res = c.ask(payload) or {}
+                except Exception as e:
+                    out.append("第 %d 组「%s」没弹出来：%s" % (i + 1, spec["title"], e))
+                    continue
+                out.append("第 %d 组「%s」\n%s" % (i + 1, spec["title"], questions.render_answers(spec, res.get("answers") or {})))
+            return "用户连续答完了 %d 组问题：\n\n%s\n（已经问过，不要再用 ask_user / ask_batch 重复问，按这些选择继续做。）" % (len(sets), "\n\n".join(out))
+        if name == "flow_run":
+            spec, err = flowgraph.parse(args)
+            if err:
+                return "（失败）%s\n正确写法示例：%s" % (err, flowgraph.example())
+            icons = {"ok": "✓", "fail": "✗", "skip": "-"}
+            self._note("流程「%s」开跑" % (spec.get("title") or "流程"), "、".join("%s:%s" % (n["id"], n["tool"]) for n in spec["nodes"].values()))
+
+            def approve_flow(n, a):
+                if self.cancel.is_set():
+                    return False
+                return bool(self._ask(n, a))
+
+            def emit(ev):
+                if c.on_flow:
+                    try:
+                        c.on_flow(ev)
+                    except Exception:
+                        pass
+                self._note("流程 %s %s %s" % (ev.get("id"), icons.get(ev.get("status"), "?"), ev.get("tool")), ev.get("text") or "", ev.get("status") == "ok")
+
+            res = flowgraph.run(spec, self.cfg, {
+                "emit": emit,
+                "approve": (approve_flow if c.approve else None),
+                "plan_mode": policy.plan_mode(self.cfg),
+                "blocked": lambda n: policy.blocked_by_plan(self.cfg, n, tools.TOOLS.get(n)),
+                "workdir": project.workdir(self.cfg),
+            }, cancel=self.cancel)
+            if res.get("counts", {}).get("ok", 0) <= 0 and res.get("counts", {}).get("skip", 0) > 0:
+                return "（失败）" + res["text"]
+            return res["text"]
         if name == "plan_set":
             items = plan.normalize(args)
             if not items:
@@ -369,6 +432,18 @@ class Agent(object):
                     pass
             return plan.payload_for_model(items)
         return "（失败）未知的特殊工具：%s" % name
+
+    def _exec(self, name, args):
+        meta = tools.TOOLS.get(name)
+        if meta is None:
+            return False, "没有这个工具：%s，可用工具见系统说明" % name
+        if policy.blocked_by_plan(self.cfg, name, meta):
+            return False, "现在是计划模式，只允许读和查。先跟用户确认方案，等切回执行模式再动手。"
+        if policy.needs_approval(self.cfg, name, meta) and not self._ask(name, args):
+            return False, "用户拒绝执行 %s，请换不需要这个动作的方案，或先问用户" % name
+        with workspace.scope(project.workdir(self.cfg)):
+            out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
+        return bool(out.get("ok")), out.get("text") or ""
 
     def _ask(self, name, args):
         if not self.io.approve:

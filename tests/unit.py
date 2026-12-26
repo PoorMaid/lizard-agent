@@ -137,6 +137,13 @@ def test_questions():
     payload = questions.payload_for_model(spec, {"q1": "D 盘", "q2": ["文档", "照片"]})
     ck("ask.payload", "D 盘" in payload and "文档、照片" in payload)
     ck("ask.skip", "跳过了" in questions.payload_for_model(spec, {}, True))
+    yn = questions.normalize({"title": "t", "questions": [{"question": "要不要单文件", "options": [{"label": "是", "desc": "方便分发"}, {"label": "否", "desc": "便于维护"}]}]})
+    ck("ask.short_keep", [o["label"] for o in yn["questions"][0]["options"]] == ["是", "否"], yn)
+    ph = questions.normalize({"title": "t", "questions": [{"question": "选语言", "options": [{"label": "A", "desc": "Python 生态"}, {"label": "B", "desc": "Go 部署方便"}]}]})
+    ck("ask.placeholder_promote", ph["questions"][0]["options"][0]["label"].startswith("Python"), ph)
+    b = questions.normalize_batch({"asks": [{"title": "一", "questions": [{"question": "q", "options": ["x", "y"]}]}, {"title": "二", "questions": [{"question": "q2", "options": ["z"]}]}]})
+    ck("ask.batch", len(b) == 2 and b[1]["title"] == "二")
+    ck("ask.batch_empty", questions.normalize_batch({"asks": []}) == [])
 
 
 def test_plan():

@@ -153,11 +153,100 @@ def test_loop_plan_save():
     plan.forget()
 
 
+def test_loop_flow():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    undo.clear()
+    open(os.path.join(d, "old.txt"), "w", encoding="utf-8").write("旧内容")
+    spec = {"tool": "flow_run", "args": {"title": "两路", "nodes": [
+        {"id": "a", "tool": "fs_list", "args": {"path": "."}},
+        {"id": "b", "tool": "fs_read", "args": {"path": "missing.txt"}},
+        {"id": "c", "tool": "fs_write", "args": {"path": "make.txt", "content": "兜底", "mode": "overwrite"}, "deps": ["b"], "when": "b.fail"},
+        {"id": "e", "tool": "fs_exists", "args": {"path": "make.txt"}, "deps": ["c"], "when": "c.ok"},
+    ]}}
+    fake = FakeProvider([
+        "```json\n%s\n```" % json.dumps(spec, ensure_ascii=False),
+        "流程跑完了，缺的文件已经补上。",
+    ])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    try:
+        finals = []
+        steps = []
+        io = IO()
+        io.on_final = finals.append
+        io.on_step = steps.append
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("按流程补文件")
+    finally:
+        providers.build = providers_build
+    ck("loop.flow_file", os.path.isfile(os.path.join(d, "make.txt")))
+    ck("loop.flow_final", finals and "补上" in finals[0], finals)
+    flow_steps = [x for x in steps if str(x.get("title", "")).startswith("流程 ")]
+    ck("loop.flow_steps", len(flow_steps) >= 4, len(flow_steps))
+    ck("loop.flow_obs", any("各节点输出" in (m.get("content") or "") or "流程「两路」" in (m.get("content") or "") for m in fake.sent[-1]))
+
+
+def test_loop_ask_batch():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    spec = {"tool": "ask_batch", "args": {"asks": [
+        {"title": "第一组", "questions": [{"question": "用什么语言", "options": ["Python", "Go"]}]},
+        {"title": "第二组", "questions": [{"question": "要不要测试", "options": ["要", "不要"]}]},
+    ]}}
+    fake = FakeProvider([
+        "```json\n%s\n```" % json.dumps(spec, ensure_ascii=False),
+        "好，按你选的来。",
+    ])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    asked = []
+
+    class IO2(IO):
+        pass
+
+    try:
+        io = IO2()
+        io.ask = lambda spec: asked.append(spec.get("title")) or {"answers": {spec["questions"][0]["question"]: [spec["questions"][0]["options"][0]["label"]]}}
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("两个问题")
+    finally:
+        providers.build = providers_build
+    ck("loop.batch_twice", len(asked) == 2, asked)
+    ck("loop.batch_number", [q for q in asked if q == "第一组"] and [q for q in asked if q == "第二组"], asked)
+    ck("loop.batch_obs", any("连续答完了 2 组" in (m.get("content") or "") for m in fake.sent[-1]))
+
+
+def test_loop_multi_tool():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    undo.clear()
+    two = ("```lizard\n{\"tool\":\"fs_write\",\"args\":{\"path\":\"one.txt\",\"content\":\"1\",\"mode\":\"overwrite\"}}\n```\n"
+           "```lizard\n{\"tool\":\"fs_write\",\"args\":{\"path\":\"two.txt\",\"content\":\"2\",\"mode\":\"overwrite\"}}\n```")
+    fake = FakeProvider([two, "两个文件都写好了。"])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    try:
+        finals = []
+        io = IO()
+        io.on_final = finals.append
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("一次写两个文件")
+    finally:
+        providers.build = providers_build
+    ck("loop.multi_files", os.path.isfile(os.path.join(d, "one.txt")) and os.path.isfile(os.path.join(d, "two.txt")))
+    ck("loop.multi_one_call", len(fake.sent) == 2, len(fake.sent))
+    ck("loop.multi_final", finals and "写好了" in finals[0], finals)
+
+
 def main():
     test_loop_tool()
     test_loop_failover()
     test_loop_compact()
     test_loop_plan_save()
+    test_loop_flow()
+    test_loop_ask_batch()
+    test_loop_multi_tool()
     print("\n失败 %d 项" % len(FAILS))
     if FAILS:
         print("失败项：" + ", ".join(FAILS))

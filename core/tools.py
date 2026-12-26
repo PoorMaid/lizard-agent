@@ -565,6 +565,8 @@ TOOLS = {
     "img_gen": {"desc": "按文字描述生成图片并保存，参数 prompt, width, height, name", "risky": False, "fn": img_gen, "args": "prompt, width, height, name"},
     "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
     "ask_user": {"desc": "弹出选择题问用户（自己写标题和选项文字），参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
+    "ask_batch": {"desc": "一次发多张选择题，弹窗一个个依次弹（用户答完第一张自动弹第二张），参数 asks[{title, questions[...]}]，最多 4 组", "risky": False, "fn": None, "special": True, "args": "asks"},
+    "flow_run": {"desc": "把多个工具动作连成一张流程图一次跑完：可并行、可加依赖、可按成败走不同分支，参数 title, nodes[{id, tool, args, deps, next, when}]", "risky": False, "fn": None, "special": True, "args": "title, nodes"},
     "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items"},
     "second_opinion": {"desc": "问另一个 AI 引擎要第二意见，参数 question, engine(可选)", "risky": False, "fn": second_opinion, "args": "question, engine"},
     "delegate": {"desc": "派一个只读子代理去独立查资料/读文件（不占主对话上下文），参数 task, engine(可选)", "risky": False, "fn": delegate, "args": "task, engine"},

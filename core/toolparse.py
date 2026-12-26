@@ -69,6 +69,10 @@ def _candidate(text):
     return None
 
 
+def signature(name, args):
+    return str(name) + "|" + json.dumps(args or {}, ensure_ascii=False, sort_keys=True)[:400]
+
+
 def parse(text):
     if not text:
         return None
