@@ -17,6 +17,7 @@ NAMES = {
     "planboard": "打开计划板",
     "stop": "停止当前任务",
     "mcp": "外接 MCP 服务：/mcp 看状态，/mcp add 名称 命令 参数…，/mcp test 名称，/mcp del 名称",
+    "cmd": "自定义命令：/cmd 列表，/cmd add 名称 内容…，/cmd show 名称，/cmd del 名称",
     "about": "版本与线路信息",
 }
 
@@ -62,7 +63,7 @@ def plan_value(arg):
 
 def help_text(cfg=None):
     lines = ["【命令】输入 / 开头的命令直接执行，不进对话框："]
-    for name in ("help", "tools", "mode", "plan", "compact", "undo", "new", "clear", "retry", "stop", "log", "mem", "steps", "work", "planboard", "mcp", "about"):
+    for name in ("help", "tools", "mode", "plan", "compact", "undo", "new", "clear", "retry", "stop", "log", "mem", "steps", "work", "planboard", "mcp", "cmd", "about"):
         lines.append("  /%s　%s" % (name, NAMES[name]))
     if cfg is not None:
         lines.append("")

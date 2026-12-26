@@ -24,11 +24,19 @@ def main():
         method = msg.get("method")
         mid = msg.get("id")
         if method == "initialize":
-            send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "fake", "version": "0.1"}}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False}}, "serverInfo": {"name": "fake", "version": "0.1"}}})
         elif method == "notifications/initialized":
             continue
         elif method == "tools/list":
             send({"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}})
+        elif method == "resources/list":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"resources": [{"uri": "fake://readme", "name": "说明", "mimeType": "text/plain", "description": "测试用资源"}]}})
+        elif method == "resources/read":
+            uri = (msg.get("params") or {}).get("uri")
+            if uri != "fake://readme":
+                send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32002, "message": "资源不存在"}})
+            else:
+                send({"jsonrpc": "2.0", "id": mid, "result": {"contents": [{"uri": uri, "mimeType": "text/plain", "text": "这是 fake 服务的资源正文"}]}})
         elif method == "tools/call":
             params = msg.get("params") or {}
             name = params.get("name")

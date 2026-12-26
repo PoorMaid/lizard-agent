@@ -230,7 +230,10 @@ class Settings(tk.Toplevel):
         self.mcp_note = theme.label(mrow, "已配置 %d 台" % len(self.cfg.get("mcp_servers") or []), "tiny", fg=theme.DIM)
         self.mcp_note.pack(side="left")
         theme.button(mrow, "编辑", self.edit_mcp, small=True).pack(side="right")
-        theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=17, column=0, columnspan=2, sticky="w", pady=theme.px(6))
+        ver = self.cfg.get("verify") or {}
+        self.verify_e = field(p, "校验命令（多条用 ; 分隔，AI 改完代码可自动跑）", 18, "; ".join(ver.get("commands") or []), width=46)
+        self.verify_auto = check(p, "改完文件自动跑上面的校验命令", 19, ver.get("auto"))
+        theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=20, column=0, columnspan=2, sticky="w", pady=theme.px(6))
 
     def build_data(self):
         p = self.tab_data
@@ -360,6 +363,10 @@ class Settings(tk.Toplevel):
             c.set("auto_failover", bool(self.failover_v.get()))
         c.set("allow_shell", bool(self.shell_v.get()))
         c.set("allow_write", bool(self.write_v.get()))
+        if hasattr(self, "verify_e"):
+            raw = self.verify_e.get().strip()
+            cmds = [x.strip() for x in raw.split(";") if x.strip()] if raw else []
+            c.set("verify", {"commands": cmds, "auto": bool(self.verify_auto.get())})
 
     def save(self):
         self.collect()

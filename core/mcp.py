@@ -26,6 +26,7 @@ class Server(object):
         self.lock = threading.RLock()
         self.next_id = 0
         self.err = ""
+        self.caps = {}
         self.ready = False
         self.started_at = 0.0
 
@@ -125,6 +126,7 @@ class Server(object):
             "capabilities": {"roots": {"listChanged": False}, "sampling": {}},
             "clientInfo": {"name": "lizard-agent", "version": "1.7"},
         }, timeout=25)
+        self.caps = res.get("capabilities") or {}
         self.notify("notifications/initialized")
         self.ready = True
         self.started_at = time.time()
@@ -142,6 +144,24 @@ class Server(object):
                 break
         self.tools = tools
         return tools
+
+    def resources(self):
+        if "resources" not in (self.caps or {}):
+            return []
+        res = self.request("resources/list", {}, timeout=20)
+        return res.get("resources") or []
+
+    def read_resource(self, uri):
+        if "resources" not in (self.caps or {}):
+            raise MCPError("%s 没声明 resources 能力" % self.name)
+        res = self.request("resources/read", {"uri": uri}, timeout=60)
+        chunks = []
+        for c in res.get("contents") or []:
+            if "text" in c:
+                chunks.append(str(c.get("text") or "")[:20000])
+            elif c.get("blob"):
+                chunks.append("[二进制资源 %s，base64 %d 字符]" % (c.get("uri") or uri, len(c.get("blob") or "")))
+        return "\n".join(chunks).strip() or "(这个资源没有文本内容)"
 
     def call(self, tool, arguments, timeout=CALL_TIMEOUT):
         res = self.request("tools/call", {"name": tool, "arguments": arguments or {}}, timeout=timeout)
@@ -253,6 +273,16 @@ def call(full_name, args, cfg):
         return srv.call(tool, args)
     except MCPError as e:
         return False, "%s/%s 调用失败：%s" % (server, tool, e)
+
+
+def resources(name, cfg):
+    srv = get(name, cfg)
+    return srv.resources()
+
+
+def read_resource(name, uri, cfg):
+    srv = get(name, cfg)
+    return srv.read_resource(uri)
 
 
 def doc(cfg):

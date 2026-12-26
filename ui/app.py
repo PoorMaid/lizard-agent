@@ -353,6 +353,14 @@ class App(tk.Tk):
     def send(self, text, files=None):
         spec = commands.parse(text)
         if spec:
+            if not commands.known(spec):
+                from core import recipes
+                rec = recipes.find(self.cfg, spec.get("cmd"))
+                if rec is not None:
+                    body = recipes.render(rec["body"], spec.get("arg") or "")
+                    self.chat.append_system("（自定义命令 /%s）" % rec["name"])
+                    self.send(body, files)
+                    return
             self.command(spec)
             return
         if self.busy:
@@ -469,6 +477,8 @@ class App(tk.Tk):
             self.nb.select(self.plan_panel)
         elif name == "mcp":
             self.mcp_command(arg)
+        elif name == "cmd":
+            self.recipe_command(arg)
         elif name == "about":
             try:
                 from lizard_agent import VERSION
@@ -832,6 +842,35 @@ class App(tk.Tk):
             if name == "send":
                 self.handle("end", None)
             self.update_status()
+
+    def recipe_command(self, arg):
+        from core import recipes
+        parts = (arg or "").split(None, 2)
+        sub = parts[0].lower() if parts else ""
+        if sub in ("add", "new", "加") and len(parts) >= 3:
+            name = parts[1]
+            body = parts[2]
+            title = body.splitlines()[0][:30]
+            rec, err = recipes.upsert(self.cfg, name, body, title)
+            if err:
+                self.chat.append_system("没存上：" + err)
+                return
+            self.cfg.save()
+            self.chat.append_system("已保存自定义命令 /%s，直接输入 /%s 你的补充要求 就能用。" % (name, name))
+            return
+        if sub in ("del", "rm", "删") and len(parts) >= 2:
+            ok = recipes.remove(self.cfg, parts[1])
+            self.cfg.save()
+            self.chat.append_system(("已删除 /%s" % parts[1]) if ok else "没有 /%s 这个自定义命令" % parts[1])
+            return
+        if sub in ("show", "看") and len(parts) >= 2:
+            rec = recipes.find(self.cfg, parts[1])
+            if not rec:
+                self.chat.append_system("没有 /%s" % parts[1])
+                return
+            self.chat.append_system("/%s　%s\n\n%s" % (rec["name"], rec["title"], rec["body"]))
+            return
+        self.chat.append_system(recipes.list_text(self.cfg))
 
     def mcp_command(self, arg):
         from core import mcp as _mcp

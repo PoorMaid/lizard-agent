@@ -34,8 +34,9 @@ def test_config():
     st.set("temperature", "abc")
     st.validate()
     ck("config.bad_value", abs(st.get_float("temperature") - 0.6) < 1e-6)
-    ck("config.version", int(st.get("config_version")) == 4)
+    ck("config.version", int(st.get("config_version")) == 5)
     ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
+    ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
 
 
 def test_sessions():
@@ -145,6 +146,38 @@ def test_questions():
     b = questions.normalize_batch({"asks": [{"title": "一", "questions": [{"question": "q", "options": ["x", "y"]}]}, {"title": "二", "questions": [{"question": "q2", "options": ["z"]}]}]})
     ck("ask.batch", len(b) == 2 and b[1]["title"] == "二")
     ck("ask.batch_empty", questions.normalize_batch({"asks": []}) == [])
+
+
+def test_recipes():
+    import tempfile
+    from core.config import Store
+    from core import recipes
+    c = Store(path=os.path.join(tempfile.mkdtemp(), "c.json"))
+    ck("recipe.empty", recipes.all(c) == [])
+    rec, err = recipes.upsert(c, "review", "审一遍 {args}", "审查")
+    ck("recipe.add", not err and rec["name"] == "review", err)
+    ck("recipe.render", recipes.render(rec["body"], "重点看异常") == "审一遍 重点看异常")
+    ck("recipe.render_none", recipes.render("固定内容") == "固定内容")
+    ck("recipe.render_append", recipes.render("固定内容", "补充") .endswith("补充"))
+    bad, err = recipes.upsert(c, "含空格 名字", "x")
+    ck("recipe.bad_name", bad is None and "名字" in err, err)
+    recipes.upsert(c, "review", "新版", "")
+    ck("recipe.overwrite", recipes.find(c, "review")["body"] == "新版")
+    ck("recipe.remove", recipes.remove(c, "review") and not recipes.all(c))
+    ck("recipe.remove_missing", recipes.remove(c, "ghost") is False)
+
+
+def test_project_check():
+    import tempfile
+    from core.config import Store
+    from core import tools
+    c = Store(path=os.path.join(tempfile.mkdtemp(), "c.json"))
+    ck("check.unconfigured", tools.run("project_check", {}, cfg=c)["ok"] is False)
+    c.set("verify", {"commands": ["python3 -c \"print('ok')\"", "python3 -c \"raise SystemExit(2)\""], "auto": False})
+    out = tools.run("project_check", {}, cfg=c)
+    ck("check.mixed", out["ok"] is False and "有失败" in out["text"], out["text"][:120])
+    one = tools.run("project_check", {"command": "python3 -c \"print(42)\""}, cfg=c)
+    ck("check.pass", one["ok"] is True and "42" in one["text"], one["text"][:120])
 
 
 def test_repomap():
@@ -366,6 +399,8 @@ def main():
     test_errors()
     test_tools()
     test_questions()
+    test_recipes()
+    test_project_check()
     test_repomap()
     test_core_memory()
     test_plan()

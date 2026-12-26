@@ -44,6 +44,8 @@ flow_run 规则：deps 全部跑完才轮到它；when 可写 a.ok / a.fail / a.
 21. 固定记忆 core_memory：用户明确讲过的长期事实（称呼、机器环境、长期约束、项目约定）用 append 记一句，它每轮都在上下文里；一次性的细节走 memory_add。
 22. 配置了 MCP 外接服务时：先 mcp_tools(server) 看它暴露哪些工具，再按 mcp__服务__工具 的名字直接调，参数照它给的 schema 写；连不上就用 mcp_tools(server, restart=true) 重连一次，还不行就说清楚。
 
+23. 改完代码用 project_check 过一遍（跑设置里配的测试/静态检查，或临时传 command）；有失败就按输出改到全绿再说完成，别只看自己觉得对。
+
 {memory}{rules}
 """
 

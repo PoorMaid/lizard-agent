@@ -48,6 +48,15 @@ def test_call(cfg):
     ck("mcp.no_server", noserver["ok"] is False and "没有配置" in noserver["text"], noserver)
 
 
+def test_resources(cfg):
+    out = tools.run("mcp_resources", {"server": "fake"}, cfg=cfg)
+    ck("mcp.res_list", out["ok"] and "fake://readme" in out["text"], out["text"][:200])
+    got = tools.run("mcp_read_resource", {"server": "fake", "uri": "fake://readme"}, cfg=cfg)
+    ck("mcp.res_read", got["ok"] and "正文" in got["text"], got)
+    bad = tools.run("mcp_read_resource", {"server": "fake", "uri": "fake://ghost"}, cfg=cfg)
+    ck("mcp.res_missing", bad["ok"] is False and "资源不存在" in bad["text"], bad)
+
+
 def test_doc_and_meta(cfg):
     doc = tools.tool_doc(cfg)
     ck("mcp.doc_has_tool", "mcp__fake__echo" in doc, doc[-300:])
@@ -80,6 +89,7 @@ def main():
     test_status_before(cfg)
     test_discover(cfg)
     test_call(cfg)
+    test_resources(cfg)
     test_doc_and_meta(cfg)
     test_flow_node(cfg)
     test_bad_command()

@@ -217,6 +217,27 @@ def test_loop_ask_batch():
     ck("loop.batch_obs", any("连续答完了 2 组" in (m.get("content") or "") for m in fake.sent[-1]))
 
 
+def test_loop_auto_verify():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    cfg.set("verify", {"commands": ["python3 -c \"print('VERIFY_OK')\""], "auto": True})
+    undo.clear()
+    fake = FakeProvider(['```json\n{"tool":"fs_write","args":{"path":"a.txt","content":"1","mode":"overwrite"}}\n```', "写完了。"])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    try:
+        io = IO()
+        steps = []
+        io.on_step = steps.append
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("写个文件")
+    finally:
+        providers.build = providers_build
+    joined = "\n".join(m.get("content") or "" for m in fake.sent[-1])
+    ck("loop.verify_ran", "自动校验" in joined and "VERIFY_OK" in joined, joined[-300:])
+    ck("loop.verify_step", any("自动校验" in str(x.get("title")) for x in steps), [x.get("title") for x in steps])
+
+
 def test_loop_multi_tool():
     d = tempfile.mkdtemp()
     cfg = make_cfg(d)
@@ -246,6 +267,7 @@ def main():
     test_loop_plan_save()
     test_loop_flow()
     test_loop_ask_batch()
+    test_loop_auto_verify()
     test_loop_multi_tool()
     print("\n失败 %d 项" % len(FAILS))
     if FAILS:

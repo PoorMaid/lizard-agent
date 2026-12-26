@@ -297,8 +297,26 @@ MCP 外接服务（社区通用协议）
 · 命令：/mcp 看状态；/mcp add 名称 命令 参数… 登记并试连；/mcp test 名称 重连；/mcp del 名称 移除。
 · 也可以 设置 → 行为 → MCP 外接服务「编辑」，直接贴 JSON 数组，每台写 name / command / args / env。
 · 连上后它暴露的工具会以 mcp__服务名__工具名 出现在 AI 的工具清单里，也会进流程图节点，能并行、能分叉。
-· 例：/mcp add fs npx -y @modelcontextprotocol/server-filesystem D:\work，之后 AI 就能用 fs 那套读写工具。
-· 服务是本地子进程，随软件启动、随关窗退出；掉线会在 /mcp 里写明 stderr 尾巴。"""),
+· 例：/mcp add fs npx -y @modelcontextprotocol/server-filesystem D:\\work，之后 AI 就能用 fs 那套读写工具。
+· 服务是本地子进程，随软件启动、随关窗退出；掉线会在 /mcp 里写明 stderr 尾巴。
+
+MCP 资源
+· 有些服务除工具外还暴露资源（文档、数据表）。让它 mcp_resources 列出、mcp_read_resource 读正文即可。
+· 只有工具的服务完全不受影响，不会多出步骤。"""),
+    ("custom", "19. 自定义命令与自动校验", """常做的活不必每次重讲一遍。
+
+自定义命令（/cmd）
+· /cmd 列表；/cmd add 名称 内容…；/cmd show 名称；/cmd del 名称。
+· 内容里写 {args} 表示接参数：/cmd add review 按 bug、风格、重复三点审一遍：{args}
+  之后输入「/review 重点看异常」就会带着这句要求去干活。
+· 名字限字母数字下划线短横；正文上限 8000 字；没写占位符时，补充要求接在末尾。
+· 自定义命令走正常对话流程，一样弹权限、一样能调工具，不是简单文本替换。
+
+自动校验（project_check + 自动跑）
+· 设置 → 行为 →「校验命令」写多条，用 ; 分隔，例如：pytest -q; ruff check .
+· 勾上「改完文件自动跑」：每次写文件/改文件成功后自动跑一遍，结果回灌给 AI，它得改到全绿才算完。
+· 也可以让它主动调 project_check；临时想跑别的就带 command 参数，比如 python -m pytest tests/test_x.py。
+· 输出会压到 3500 字内，只留报错和尾部，不把整屏测试日志灌进上下文。"""),
 ]
 
 

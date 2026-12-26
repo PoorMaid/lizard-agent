@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)

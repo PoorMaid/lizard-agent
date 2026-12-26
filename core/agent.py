@@ -46,6 +46,7 @@ class Agent(object):
         self.opts = cfg
         self._switched = False
         self._asked = 0
+        self._verified = False
 
     def stop(self):
         self.cancel.set()
@@ -301,6 +302,17 @@ class Agent(object):
                 c.on_tool_result({"tool": name, "ok": ok, "text": obs})
             self._note("%s %s" % ("✓" if ok else "✗", name or "未命名"), obs[:1200], ok)
             messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs[:8000])})
+            if ok and name in ("fs_write", "fs_edit") and not self._verified:
+                conf = self.cfg.get("verify") or {}
+                if conf.get("auto") and (conf.get("commands") or []):
+                    self._verified = True
+                    try:
+                        with workspace.scope(project.workdir(self.cfg)):
+                            chk = tools.run("project_check", {}, cfg=self.cfg)
+                    except Exception as e:
+                        chk = {"ok": False, "text": "自动校验没跑起来：%s" % e}
+                    self._note("%s 自动校验" % ("✓" if chk.get("ok") else "✗"), (chk.get("text") or "")[:1200], bool(chk.get("ok")))
+                    messages.append({"role": "user", "content": "【自动校验（改完文件后自动跑的）】\n%s" % (chk.get("text") or "")[:6000]})
             if step == max_steps - 1:
                 tail_text = self._wrap_up(messages, max_steps)
                 if tail_text:

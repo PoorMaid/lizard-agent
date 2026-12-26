@@ -250,6 +250,59 @@ def log_tail(n=120):
     return {"ok": True, "text": "最近 %d 条日志：\n%s" % (len(lines), "\n".join(lines))}
 
 
+def project_check(command="", timeout=300, cfg=None):
+    cfg = cfg if cfg is not None else None
+    conf = (cfg.get("verify") or {}) if cfg is not None else {}
+    listed = [str(x).strip() for x in (conf.get("commands") or []) if str(x).strip()]
+    cmds = [str(command).strip()] if str(command or "").strip() else listed
+    if not cmds:
+        return {"ok": False, "text": "还没配校验命令。可在 设置 → 行为 → 校验命令 里写（例如 pytest -q; ruff check .），也可以直接传 command 参数跑一条。"}
+    rows = []
+    all_ok = True
+    for c in cmds[:5]:
+        out = sh_run(c, timeout=timeout)
+        ok = bool(out.get("ok"))
+        all_ok = all_ok and ok
+        body = (out.get("text") or "").strip()
+        body = body.replace("--- stdout ---", "stdout：").replace("--- stderr ---", "stderr：")
+        rows.append("%s %s\n%s" % ("✓" if ok else "✗", c, body[:3500]))
+    head = "校验 %d 条：%s" % (len(rows), "全通过" if all_ok else "有失败，按下面输出改到全绿")
+    return {"ok": all_ok, "text": head + "\n\n" + "\n\n".join(rows)}
+
+
+def mcp_resources(server="", cfg=None):
+    from . import mcp as _mcp
+    name = str(server or "").strip()
+    if not name:
+        rows = _mcp.status(cfg)
+        return {"ok": bool(rows), "text": ("已配置：" + "、".join(r["name"] for r in rows)) if rows else "还没配置 MCP 服务"}
+    try:
+        items = _mcp.resources(name, cfg)
+    except _mcp.MCPError as e:
+        return {"ok": False, "text": "取资源失败：%s" % e}
+    if not items:
+        return {"ok": True, "text": "%s 没暴露资源（只有工具）。用 mcp_tools 看工具。" % name}
+    lines = ["%s 的资源 %d 个，用 mcp_read_resource(server=\"%s\", uri=…) 读：" % (name, len(items), name)]
+    for it in items[:40]:
+        lines.append("- %s（%s）：%s" % (it.get("uri"), it.get("name") or it.get("mimeType") or "", (it.get("description") or "")[:100]))
+    return {"ok": True, "text": "\n".join(lines)}
+
+
+def mcp_read_resource(uri="", server="", cfg=None):
+    from . import mcp as _mcp
+    name = str(server or "").strip()
+    target = str(uri or "").strip()
+    if not name:
+        return {"ok": False, "text": "要指定 server 参数"}
+    if not target:
+        return {"ok": False, "text": "要指定 uri 参数（先用 mcp_resources 看有哪些）"}
+    try:
+        text = _mcp.read_resource(name, target, cfg)
+    except _mcp.MCPError as e:
+        return {"ok": False, "text": "读资源失败：%s" % e}
+    return {"ok": True, "text": "资源 %s：\n%s" % (target, text)}
+
+
 def core_memory(action="get", text=""):
     action = str(action or "get").strip().lower()
     if action in ("get", "show", "list"):
@@ -628,6 +681,9 @@ TOOLS = {
     "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
     "ask_user": {"desc": "弹出选择题问用户（自己写标题和选项文字），参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
     "ask_batch": {"desc": "一次发多张选择题，弹窗一个个依次弹（用户答完第一张自动弹第二张），参数 asks[{title, questions[...]}]，最多 4 组", "risky": False, "fn": None, "special": True, "args": "asks"},
+    "mcp_resources": {"desc": "列出某台 MCP 服务暴露的资源（文档、数据），先看它再读", "risky": False, "fn": mcp_resources, "args": "server"},
+    "mcp_read_resource": {"desc": "按 uri 读 MCP 服务的一个资源，返回内容", "risky": False, "fn": mcp_read_resource, "args": "uri, server"},
+    "project_check": {"desc": "跑项目校验命令（测试/静态检查，设置里配好的那几条，或临时传 command），返回结果好让你改到全绿", "risky": False, "fn": project_check, "args": "command, timeout"},
     "core_memory": {"desc": "固定记忆：每轮都会带进上下文的短记忆，放长期稳定的事实。action=get/set/append/clear，text 是要写的内容", "risky": False, "fn": core_memory, "args": "action, text"},
     "repo_map": {"desc": "给整个代码库画一张结构地图（文件+类/函数签名，按引用关系排序），大仓库先看它再决定读哪个文件", "risky": False, "fn": repo_map, "args": "path, budget, focus"},
     "mcp_servers": {"desc": "看已配置的 MCP 外接服务状态（在线/未启动/掉线、工具数）", "risky": False, "fn": mcp_servers, "args": ""},
@@ -688,7 +744,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools"):
+    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -702,7 +758,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)
