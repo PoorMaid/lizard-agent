@@ -48,7 +48,7 @@ def _nodes(raw):
         if nid in plan:
             raise SpecError("节点 id 重复：%s" % nid)
         name = str(it.get("tool") or "").strip()
-        meta = tools.TOOLS.get(name)
+        meta = tools.meta_of(name)
         if not meta:
             raise SpecError("节点 %s 用了不存在的工具 %r，可用工具见系统说明" % (nid, name))
         if name in SPECIAL_BAN:

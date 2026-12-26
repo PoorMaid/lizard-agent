@@ -34,7 +34,8 @@ def test_config():
     st.set("temperature", "abc")
     st.validate()
     ck("config.bad_value", abs(st.get_float("temperature") - 0.6) < 1e-6)
-    ck("config.version", int(st.get("config_version")) == 3)
+    ck("config.version", int(st.get("config_version")) == 4)
+    ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
 
 
 def test_sessions():
@@ -144,6 +145,46 @@ def test_questions():
     b = questions.normalize_batch({"asks": [{"title": "一", "questions": [{"question": "q", "options": ["x", "y"]}]}, {"title": "二", "questions": [{"question": "q2", "options": ["z"]}]}]})
     ck("ask.batch", len(b) == 2 and b[1]["title"] == "二")
     ck("ask.batch_empty", questions.normalize_batch({"asks": []}) == [])
+
+
+def test_repomap():
+    import tempfile
+    from core import repomap
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "alpha.py"), "w", encoding="utf-8") as f:
+        f.write("def shared_helper(x):\n    return x\n\nclass Alpha:\n    def run(self):\n        return shared_helper(1)\n")
+    with open(os.path.join(d, "beta.py"), "w", encoding="utf-8") as f:
+        f.write("from alpha import shared_helper\n\ndef use_it():\n    return shared_helper(2)\n")
+    with open(os.path.join(d, "gamma.js"), "w", encoding="utf-8") as f:
+        f.write("export function ping(){ return 1 }\nclass Widget {}\n")
+    out = repomap.build(d, budget=4000)
+    ck("repo.ok", out["ok"], out)
+    ck("repo.py_sig", "def shared_helper(x)" in out["text"], out["text"][:200])
+    ck("repo.class", "class Alpha" in out["text"], out["text"][:200])
+    ck("repo.js", "class Widget" in out["text"] or "function ping" in out["text"], out["text"])
+    ck("repo.rank", out["text"].index("alpha.py") < out["text"].index("gamma.js"), out["text"][:200])
+    small = repomap.build(d, budget=1400)
+    ck("repo.budget", len(small["text"]) < 2600, len(small["text"]))
+    focus = repomap.build(d, budget=4000, focus="use_it")
+    ck("repo.focus", "beta.py" in focus["text"], focus["text"][:200])
+    empty = repomap.build(tempfile.mkdtemp(), budget=2000)
+    ck("repo.empty", empty["ok"] is False)
+
+
+def test_core_memory():
+    import tempfile
+    from core.memory import Memory
+    m = Memory(path=os.path.join(tempfile.mkdtemp(), "m.json"))
+    ck("core.empty", m.render_core() == "")
+    m.core_append("用户叫老狼")
+    m.core_append("机器是 Windows 11")
+    ck("core.append", "老狼" in m.render_core() and "Windows" in m.render_core())
+    m2 = Memory(path=m.path)
+    ck("core.persist", "老狼" in m2.core())
+    m.core_set("y" * 4000)
+    ck("core.clamp", len(m.core()) == 1500, len(m.core()))
+    m.core_set("")
+    ck("core.clear", m.core() == "")
 
 
 def test_plan():
@@ -325,6 +366,8 @@ def main():
     test_errors()
     test_tools()
     test_questions()
+    test_repomap()
+    test_core_memory()
     test_plan()
     test_policy()
     test_project()

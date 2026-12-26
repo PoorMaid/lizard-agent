@@ -250,6 +250,68 @@ def log_tail(n=120):
     return {"ok": True, "text": "最近 %d 条日志：\n%s" % (len(lines), "\n".join(lines))}
 
 
+def core_memory(action="get", text=""):
+    action = str(action or "get").strip().lower()
+    if action in ("get", "show", "list"):
+        cur = MEM.core()
+        return {"ok": True, "text": (cur if cur else "固定记忆还是空的。用 action=append 写第一句。") + "\n（当前 %d/%d 字）" % (len(cur), 1500)}
+    if action in ("set", "replace", "overwrite"):
+        n = MEM.core_set(text)
+        return {"ok": True, "text": "固定记忆已整份替换（%d 字）：\n%s" % (n, MEM.core())}
+    if action in ("append", "add"):
+        MEM.core_append(text)
+        cur = MEM.core()
+        return {"ok": True, "text": "已追加（现 %d 字）：\n%s" % (len(cur), cur)}
+    if action in ("clear", "reset", "del"):
+        MEM.core_set("")
+        return {"ok": True, "text": "固定记忆已清空。"}
+    return {"ok": False, "text": "action 只能是 get / set / append / clear"}
+
+
+def repo_map(path=".", budget=6000, focus=""):
+    from . import repomap as _rm
+    try:
+        budget = int(budget or 6000)
+    except Exception:
+        budget = 6000
+    budget = max(1200, min(20000, budget))
+    out = _rm.build(path or ".", budget=budget, focus=focus or "")
+    return out
+
+
+def mcp_servers(cfg=None):
+    from . import mcp as _mcp
+    rows = _mcp.status(cfg)
+    if not rows:
+        return {"ok": True, "text": "还没配置 MCP 服务。在 设置 → 高级 → MCP 服务 里加一行，或用 /mcp add 名称 命令 参数…"}
+    lines = ["MCP 服务 %d 台：" % len(rows)]
+    for r in rows:
+        lines.append("- %s：%s，工具 %d 个%s" % (r["name"], r["state"], r["tools"], ("；错误：" + r["err"][-160:]) if r["err"] else ""))
+    return {"ok": True, "text": "\n".join(lines)}
+
+
+def mcp_tools(server="", restart=False, cfg=None):
+    from . import mcp as _mcp
+    name = str(server or "").strip()
+    if not name:
+        rows = _mcp.status(cfg)
+        return {"ok": bool(rows), "text": ("已配置：" + "、".join(r["name"] for r in rows)) if rows else "还没配置 MCP 服务"}
+    try:
+        tools_list = _mcp.discover(name, cfg) if not restart else _mcp.get(name, cfg, restart=True).tools
+    except _mcp.MCPError as e:
+        return {"ok": False, "text": "连不上 %s：%s" % (name, e)}
+    if not tools_list:
+        return {"ok": True, "text": "%s 连上了，但它没暴露工具" % name}
+    lines = ["%s 提供 %d 个工具。调用时名字加前缀 mcp__%s__：" % (name, len(tools_list), name)]
+    for t in tools_list:
+        schema = t.get("inputSchema") or {}
+        props = schema.get("properties") or {}
+        req = schema.get("required") or []
+        arg_desc = "，".join("%s%s" % (k, "（必填）" if k in req else "") for k in list(props.keys())[:10])
+        lines.append("- %s(%s)：%s" % (t.get("name"), arg_desc, (t.get("description") or "")[:120]))
+    return {"ok": True, "text": "\n".join(lines)}
+
+
 def sys_info():
     import platform
     info = {"os": platform.platform(), "python": platform.python_version(), "cwd": os.getcwd(), "appdata": ROOT}
@@ -566,6 +628,10 @@ TOOLS = {
     "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
     "ask_user": {"desc": "弹出选择题问用户（自己写标题和选项文字），参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
     "ask_batch": {"desc": "一次发多张选择题，弹窗一个个依次弹（用户答完第一张自动弹第二张），参数 asks[{title, questions[...]}]，最多 4 组", "risky": False, "fn": None, "special": True, "args": "asks"},
+    "core_memory": {"desc": "固定记忆：每轮都会带进上下文的短记忆，放长期稳定的事实。action=get/set/append/clear，text 是要写的内容", "risky": False, "fn": core_memory, "args": "action, text"},
+    "repo_map": {"desc": "给整个代码库画一张结构地图（文件+类/函数签名，按引用关系排序），大仓库先看它再决定读哪个文件", "risky": False, "fn": repo_map, "args": "path, budget, focus"},
+    "mcp_servers": {"desc": "看已配置的 MCP 外接服务状态（在线/未启动/掉线、工具数）", "risky": False, "fn": mcp_servers, "args": ""},
+    "mcp_tools": {"desc": "连上并列出某台 MCP 服务提供的工具与参数", "risky": False, "fn": mcp_tools, "args": "server, restart"},
     "flow_run": {"desc": "把多个工具动作连成一张流程图一次跑完：可并行、可加依赖、可按成败走不同分支，参数 title, nodes[{id, tool, args, deps, next, when}]", "risky": False, "fn": None, "special": True, "args": "title, nodes"},
     "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items"},
     "second_opinion": {"desc": "问另一个 AI 引擎要第二意见，参数 question, engine(可选)", "risky": False, "fn": second_opinion, "args": "question, engine"},
@@ -573,11 +639,44 @@ TOOLS = {
 }
 
 
-def tool_doc():
-    return "\n".join("- %s(%s)：%s" % (n, m["args"], m["desc"]) for n, m in TOOLS.items())
+def tool_doc(cfg=None):
+    rows = ["- %s(%s)：%s" % (n, m["args"], m["desc"]) for n, m in TOOLS.items() if not m.get("special")]
+    if cfg is not None:
+        try:
+            from . import mcp as _mcp
+            extra = _mcp.doc(cfg)
+        except Exception:
+            extra = ""
+        if extra:
+            rows.append("外接 MCP 工具（已连上，直接调用）：")
+            rows.append(extra)
+        elif _mcp_names(cfg):
+            rows.append("外接 MCP 服务：%s（先 mcp_tools(server) 看工具，再按 mcp__服务__工具 调用）" % "、".join(_mcp_names(cfg)))
+    return "\n".join(rows)
+
+
+def _mcp_names(cfg):
+    try:
+        from . import mcp as _mcp
+        return [str(x.get("name")) for x in _mcp.specs(cfg)]
+    except Exception:
+        return []
+
+
+def meta_of(name, cfg=None):
+    meta = TOOLS.get(name)
+    if meta:
+        return meta
+    if str(name).startswith("mcp__"):
+        return {"desc": "MCP 外部工具", "risky": False, "fn": None, "args": "", "mcp": True}
+    return None
 
 
 def run(name, args, allow_shell=True, allow_write=True, cfg=None):
+    if str(name).startswith("mcp__"):
+        from . import mcp as _mcp
+        ok, text = _mcp.call(name, args, cfg)
+        return {"ok": ok, "text": text}
     meta = TOOLS.get(name)
     if not meta:
         return {"ok": False, "text": "没有这个工具：%s" % name}
@@ -589,7 +688,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate"):
+    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -603,7 +702,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

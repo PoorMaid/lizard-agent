@@ -224,7 +224,13 @@ class Settings(tk.Toplevel):
         self.workdir_e.pack(side="left", fill="x", expand=True, ipady=theme.px(2))
         theme.button(dirrow, "选", self.pick_workdir, small=True).pack(side="left", padx=theme.px(4))
         theme.button(dirrow, "规则", self.edit_rules, small=True).pack(side="left")
-        theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=15, column=0, columnspan=2, sticky="w", pady=theme.px(6))
+        theme.label(p, "MCP 外接服务（接社区现成工具，JSON 数组：name/command/args/env）", "small", fg=theme.SUB).grid(row=16, column=0, sticky="w", pady=theme.px(4))
+        mrow = theme.frame(p)
+        mrow.grid(row=16, column=1, sticky="we", pady=theme.px(4))
+        self.mcp_note = theme.label(mrow, "已配置 %d 台" % len(self.cfg.get("mcp_servers") or []), "tiny", fg=theme.DIM)
+        self.mcp_note.pack(side="left")
+        theme.button(mrow, "编辑", self.edit_mcp, small=True).pack(side="right")
+        theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=17, column=0, columnspan=2, sticky="w", pady=theme.px(6))
 
     def build_data(self):
         p = self.tab_data
@@ -235,6 +241,39 @@ class Settings(tk.Toplevel):
         theme.button(row, "导出记忆", self.export_memory, small=True).pack(side="left", padx=theme.px(8))
         theme.button(row, "清空记忆", self.clear_memory, small=True, kind="danger").pack(side="left")
         theme.label(p, "记忆在本地 memory.json，网页那侧的会话摘要会一起注入提示词。", "tiny", fg=theme.DIM).pack(anchor="w", padx=theme.px(10), pady=theme.px(10))
+
+    def edit_mcp(self):
+        import json as _json
+        top = tk.Toplevel(self)
+        top.title("MCP 外接服务")
+        top.configure(bg=theme.PANEL)
+        top.transient(self)
+        top.geometry("%dx%d" % (theme.px(720), theme.px(460)))
+        theme.label(top, "每台一行对象，例：", "small", fg=theme.SUB, bg=theme.PANEL).pack(anchor="w", padx=theme.px(12), pady=(theme.px(10), 0))
+        theme.label(top, '[{"name":"fs","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","D:\\work"],"env":{}}]', "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(12))
+        box = tk.Text(top, bg=theme.PANEL2, fg=theme.TEXT, insertbackground=theme.TEXT, relief="flat", font=theme.FONTS["mono"], wrap="word")
+        box.pack(fill="both", expand=True, padx=theme.px(12), pady=theme.px(8))
+        box.insert("1.0", _json.dumps(self.cfg.get("mcp_servers") or [], ensure_ascii=False, indent=2))
+        def save_it():
+            try:
+                data = _json.loads(box.get("1.0", "end").strip() or "[]")
+                if not isinstance(data, list):
+                    raise ValueError("最外层要是数组")
+                clean = []
+                for it in data:
+                    if isinstance(it, dict) and it.get("name") and it.get("command"):
+                        clean.append({"name": str(it["name"]), "command": str(it["command"]), "args": [str(a) for a in (it.get("args") or [])], "env": it.get("env") or {}, "enabled": it.get("enabled", True)})
+                self.cfg.set("mcp_servers", clean)
+                self.cfg.save()
+                self.mcp_note.configure(text="已配置 %d 台" % len(clean))
+                top.destroy()
+            except Exception as e:
+                from tkinter import messagebox
+                messagebox.showerror("格式不对", str(e), parent=top)
+        brow = theme.frame(top, bg=theme.PANEL)
+        brow.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(10)))
+        theme.button(brow, "保存", save_it, small=True).pack(side="right")
+        theme.button(brow, "取消", top.destroy, small=True).pack(side="right", padx=theme.px(8))
 
     def pick_workdir(self):
         from tkinter import filedialog

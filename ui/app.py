@@ -467,6 +467,8 @@ class App(tk.Tk):
             self.nb.select(self.work)
         elif name == "planboard":
             self.nb.select(self.plan_panel)
+        elif name == "mcp":
+            self.mcp_command(arg)
         elif name == "about":
             try:
                 from lizard_agent import VERSION
@@ -831,6 +833,50 @@ class App(tk.Tk):
                 self.handle("end", None)
             self.update_status()
 
+    def mcp_command(self, arg):
+        from core import mcp as _mcp
+        from core import tools as toolmod2
+        parts = (arg or "").split()
+        sub = parts[0].lower() if parts else ""
+        if sub in ("add", "加") and len(parts) >= 3:
+            name2 = parts[1]
+            spec = {"name": name2, "command": parts[2], "args": parts[3:], "env": {}, "enabled": True}
+            cur = [x for x in (self.cfg.get("mcp_servers") or []) if str(x.get("name")) != name2]
+            cur.append(spec)
+            self.cfg.set("mcp_servers", cur)
+            self.cfg.save()
+            self.chat.append_system("已登记 MCP 服务 %s，试着连一下…" % name2)
+            out = toolmod2.run("mcp_tools", {"server": name2}, cfg=self.cfg)
+            self.chat.append_system(out.get("text") or "")
+            return
+        if sub in ("del", "rm", "删") and len(parts) >= 2:
+            name2 = parts[1]
+            cur = [x for x in (self.cfg.get("mcp_servers") or []) if str(x.get("name")) != name2]
+            self.cfg.set("mcp_servers", cur)
+            self.cfg.save()
+            try:
+                srv = _mcp.SERVERS.pop(name2, None)
+                if srv:
+                    srv.close()
+            except Exception:
+                pass
+            self.chat.append_system("已移除 %s" % name2)
+            return
+        if sub in ("test", "测") and len(parts) >= 2:
+            out = toolmod2.run("mcp_tools", {"server": parts[1], "restart": True}, cfg=self.cfg)
+            self.chat.append_system(out.get("text") or "")
+            return
+        rows = _mcp.status(self.cfg)
+        if not rows:
+            self.chat.append_system("还没配置 MCP 服务。用法：\n/mcp add 名称 启动命令 参数…（例：/mcp add fs npx -y @modelcontextprotocol/server-filesystem D:\\work）\n/mcp test 名称　/mcp del 名称")
+            return
+        lines = ["MCP 服务："]
+        for r in rows:
+            lines.append("- %s：%s，工具 %d 个%s" % (r["name"], r["state"], r["tools"], ("；" + r["err"][-120:]) if r["err"] else ""))
+        lines.append("")
+        lines.append("用法：/mcp add 名称 命令 参数…　/mcp test 名称　/mcp del 名称")
+        self.chat.append_system("\n".join(lines))
+
     def on_close(self):
         try:
             self.cfg.set("window", "%dx%d" % (int(self.winfo_width() / theme.PXF), int(self.winfo_height() / theme.PXF)))
@@ -843,6 +889,11 @@ class App(tk.Tk):
             self.fleet.stop()
         self.tasks.cancel_all()
         self.tasks.join_all(1.5)
+        try:
+            from core import mcp as _mcp
+            _mcp.close_all()
+        except Exception:
+            pass
         self.destroy()
 
 

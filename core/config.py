@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -32,6 +32,7 @@ DEFAULTS = {
     "auto_approve": False,
     "approve_mode": "",
     "plan_mode": False,
+    "mcp_servers": [],
     "workdir": "",
     "allow_shell": True,
     "allow_write": True,

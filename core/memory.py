@@ -8,6 +8,7 @@ import uuid
 from .config import MEM_PATH, ensure_dirs
 
 MAX_FACTS = 400
+CORE_MAX = 1500
 STOP = set(["的", "了", "和", "是", "在", "我", "你", "他", "她", "它", "们", "这", "那", "有", "就", "也", "都", "与", "及", "对", "把", "被", "从", "到", "过", "还", "又", "吗", "呢", "吧", "啊", "什么", "怎么", "一个", "不要", "可以", "能", "说", "想", "请", "帮", "让"])
 
 
@@ -32,7 +33,7 @@ class Memory(object):
         ensure_dirs()
         self.path = path
         self.lock = threading.RLock()
-        self.data = {"facts": [], "summaries": []}
+        self.data = {"facts": [], "summaries": [], "core": {"text": "", "ts": 0}}
         self._load()
 
     def _load(self):
@@ -43,6 +44,11 @@ class Memory(object):
                 self.data["facts"] = raw["facts"]
             if isinstance(raw.get("summaries"), list):
                 self.data["summaries"] = raw["summaries"]
+            core = raw.get("core")
+            if isinstance(core, dict):
+                self.data["core"] = {"text": str(core.get("text") or ""), "ts": int(core.get("ts") or 0)}
+            elif isinstance(core, str):
+                self.data["core"] = {"text": core, "ts": int(time.time())}
         except Exception:
             pass
 
@@ -73,6 +79,34 @@ class Memory(object):
                 self.data["facts"] = sorted(self.data["facts"], key=lambda x: -_keep_score(x))[:MAX_FACTS]
             self.save()
             return rec
+
+    def core(self):
+        with self.lock:
+            return str(self.data.get("core", {}).get("text") or "")
+
+    def core_set(self, text):
+        with self.lock:
+            text = (text or "").strip()
+            if len(text) > CORE_MAX:
+                text = text[-CORE_MAX:]
+            self.data["core"] = {"text": text, "ts": int(time.time())}
+            self.save()
+            return len(text)
+
+    def core_append(self, text):
+        text = (text or "").strip()
+        if not text:
+            return self.core()
+        old = self.core()
+        merged = (old + ("\n" if old else "") + text).strip()
+        self.core_set(merged)
+        return self.core()
+
+    def render_core(self):
+        text = self.core()
+        if not text:
+            return ""
+        return "【固定记忆·每轮都在】\n" + text
 
     def add_summary(self, text, session_id=""):
         text = (text or "").strip()

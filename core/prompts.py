@@ -40,6 +40,10 @@ flow_run 规则：deps 全部跑完才轮到它；when 可写 a.ok / a.fail / a.
 18. 一次要问用户好几组问题时用 ask_batch，{{"tool":"ask_batch","args":{{"asks":[{{"title":"…","questions":[…]}},{{"title":"…","questions":[…]}}]}}}}，最多 4 组；弹窗会一张答完自动弹下一张，用户答完你一次拿到全部选择。
 19. 流程里不要塞需要用户临场决定的东西：先把选择问清楚（ask_batch），再按选定的分支写 flow_run。
 
+20. 大仓库先调 repo_map：它按引用关系给出整库结构和函数签名，先看地图再决定读哪几个文件，别一上来乱翻十几个文件烧上下文。要换重心就带 focus 关键词。
+21. 固定记忆 core_memory：用户明确讲过的长期事实（称呼、机器环境、长期约束、项目约定）用 append 记一句，它每轮都在上下文里；一次性的细节走 memory_add。
+22. 配置了 MCP 外接服务时：先 mcp_tools(server) 看它暴露哪些工具，再按 mcp__服务__工具 的名字直接调，参数照它给的 schema 写；连不上就用 mcp_tools(server, restart=true) 重连一次，还不行就说清楚。
+
 {memory}{rules}
 """
 

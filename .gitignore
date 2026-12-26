@@ -1,8 +1,5 @@
 __pycache__/
 *.pyc
+pkg/
 dist/
-build/
-*.spec
-.venv/
-tests/_w.txt
-*.png
+tests/_*.json

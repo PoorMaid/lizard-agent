@@ -53,12 +53,13 @@ class Agent(object):
     def system_prompt(self, user_text):
         mem = MEM.render(user_text, 8)
         summ = MEM.render_summaries(2)
-        mem_block = "\n".join(x for x in (mem, summ) if x)
+        core = MEM.render_core()
+        mem_block = "\n".join(x for x in (core, mem, summ) if x)
         try:
             rules = project.rules_block(self.cfg)
         except Exception:
             rules = ""
-        return prompts.agent_system(tools.tool_doc(), mem_block, rules)
+        return prompts.agent_system(tools.tool_doc(self.cfg), mem_block, rules)
 
     def _note(self, title, detail="", ok=True):
         if self.io.on_step:
@@ -281,7 +282,7 @@ class Agent(object):
                     self._remember(user_text, "")
                     return
                 continue
-            meta = tools.TOOLS.get(name)
+            meta = tools.meta_of(name, self.cfg)
             if meta is None:
                 ok = False
                 obs = "没有这个工具：%s，可用工具见系统说明" % name
@@ -415,7 +416,7 @@ class Agent(object):
                 "emit": emit,
                 "approve": (approve_flow if c.approve else None),
                 "plan_mode": policy.plan_mode(self.cfg),
-                "blocked": lambda n: policy.blocked_by_plan(self.cfg, n, tools.TOOLS.get(n)),
+                "blocked": lambda n: policy.blocked_by_plan(self.cfg, n, tools.meta_of(n, self.cfg)),
                 "workdir": project.workdir(self.cfg),
             }, cancel=self.cancel)
             if res.get("counts", {}).get("ok", 0) <= 0 and res.get("counts", {}).get("skip", 0) > 0:
@@ -434,7 +435,7 @@ class Agent(object):
         return "（失败）未知的特殊工具：%s" % name
 
     def _exec(self, name, args):
-        meta = tools.TOOLS.get(name)
+        meta = tools.meta_of(name, self.cfg)
         if meta is None:
             return False, "没有这个工具：%s，可用工具见系统说明" % name
         if policy.blocked_by_plan(self.cfg, name, meta):

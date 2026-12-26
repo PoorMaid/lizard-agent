@@ -21,8 +21,16 @@ class StepsPanel(tk.Frame):
     def __init__(self, master, app):
         tk.Frame.__init__(self, master, bg=theme.PANEL)
         self.app = app
+        core = theme.frame(self)
+        core.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(2)))
+        head = theme.frame(core)
+        head.pack(fill="x")
+        theme.label(head, "固定记忆（每轮都带进上下文，上限 1500 字）", "tiny", fg=theme.SUB).pack(side="left")
+        theme.button(head, "编辑", self.edit_core, small=True).pack(side="right")
+        self.core_lbl = theme.label(core, "", "small", fg=theme.TEXT, wraplength=theme.px(430), justify="left")
+        self.core_lbl.pack(anchor="w", pady=(theme.px(2), theme.px(4)))
         top = theme.frame(self)
-        top.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(4)))
+        top.pack(fill="x", padx=theme.px(8), pady=(theme.px(4), theme.px(4)))
         theme.label(top, "每步可见：思考 / 工具 / 结果 / 重试", "tiny", fg=theme.DIM).pack(side="left")
         theme.button(top, "清空", self.clear, small=True).pack(side="right")
         self.listbox = tk.Listbox(self, bg=theme.PANEL, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
@@ -239,8 +247,31 @@ class MemoryPanel(tk.Frame):
         self.items = []
         self.reload()
 
+    def edit_core(self):
+        from core.memory import MEM
+        win = tk.Toplevel(self)
+        win.title("固定记忆")
+        win.configure(bg=theme.PANEL)
+        win.geometry("%dx%d" % (theme.px(460), theme.px(300)))
+        theme.label(win, "这里的内容每轮都会出现在提示词里，只放长期稳定的事实。", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(10), pady=(theme.px(8), theme.px(2)))
+        t = theme.text_widget(win, height=8)
+        t.pack(fill="both", expand=True, padx=theme.px(10), pady=theme.px(6))
+        t.insert("1.0", MEM.core())
+        row = theme.frame(win)
+        row.pack(fill="x", padx=theme.px(10), pady=(0, theme.px(10)))
+
+        def ok():
+            MEM.core_set(t.get("1.0", "end").strip())
+            win.destroy()
+            self.reload()
+
+        theme.button(row, "保存", ok, kind="primary").pack(side="right")
+        theme.button(row, "取消", win.destroy).pack(side="right", padx=theme.px(6))
+
     def reload(self):
         from core.memory import MEM
+        cur = MEM.core()
+        self.core_lbl.configure(text=(cur[:220] + ("…" if len(cur) > 220 else "")) if cur else "（空）AI 会把长期约定写在这里，也可点编辑自己写")
         q = self.q.get().strip()
         self.items = MEM.search(q, 60) if q else sorted(MEM.all(), key=lambda x: -x.get("ts", 0))[:200]
         self.listbox.delete(0, "end")
