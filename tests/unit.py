@@ -38,7 +38,7 @@ def test_config():
     ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
     ck("config.ext_default", isinstance(st.get("schedule"), dict) and isinstance(st.get("plugins"), dict) and isinstance(st.get("update"), dict) and (st.get("hotkey") or {}).get("key") == "ctrl+alt+l")
-    ck("config.tool_count", len(tools.TOOLS) == 42, len(tools.TOOLS))
+    ck("config.tool_count", len(tools.TOOLS) == 43, len(tools.TOOLS))
 
 
 def test_sessions():

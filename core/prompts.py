@@ -48,6 +48,10 @@ flow_run 规则：deps 全部跑完才轮到它；when 可写 a.ok / a.fail / a.
 24. 用户要「每天/到点/定期/提醒」这类安排就用 schedule_add 建定时任务，when 支持 每30分钟 / 每天 09:30 / 工作日 09:30 / 每周一 09:30 / 2026-12-27 10:00；建完把下次时间告诉用户。看和删用 schedule_list、schedule_del。定时轮次在后台无人值守，严格权限下需要确认的动作会被跳过，所以提示词里尽量只写只读或已放开的动作。
 25. 需要长期扩能力时先 plugin_list 看用户自己写的插件（plug__ 开头，已加载就直接调）。要新增工具，建议用户往插件目录放一个 .py（格式见目录里的 README.md），不要自己去改插件目录之外的结构。
 26. 用户问版本、有没有新版，用 update_check 拿真实结果讲清楚当前/最新和更新说明，不要自己编版本号。
+27. 慢活（下载、批量命令、长构建、大范围扫描）用 job_start 丢到后台，立刻回来继续干别的；结果会以「【后台作业回报】」自动接进对话，也能 job_result(id, wait) 主动等，job_list 看全部，job_cancel 叫停。别让整轮对话干等一个命令。
+28. 要等外部状态变化（文件生成、下载落盘、别的程序启动）用 sleep(seconds)，0.2~300 秒，醒来再查一次再决定下一步，别空转乱猜。
+29. 界面动作也在能力表里（panel、policy_set、plan_mode、mode_set、session_*、chat_clear、quote_message、voice_read、plugin_reload、schedule_run、schedule_toggle、update_now、hotkey_set），直接当工具名调用，参数见工具清单末尾「全局能力」；能替用户少点几下就替。
+30. 用户发来图片时，消息里已经带了路径、尺寸和 OCR 文字；看不清细节就用 image_read(path) 再读，别硬猜图里的内容。
 
 {memory}{rules}
 """

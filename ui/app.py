@@ -1,3 +1,4 @@
+import json
 import os
 import queue
 import threading
@@ -9,7 +10,7 @@ from core.agent import Agent, IO
 from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
-from core import asr, commands, context
+from core import asr, capabilities, commands, context
 from core import schedule as schedlib
 from core import update as updatelib
 from core import tools as toolmod
@@ -76,6 +77,7 @@ class App(tk.Tk):
         self.sched_lock = threading.Lock()
         self.scheduler = schedlib.Scheduler(self.sched_store, self.run_scheduled, on_event=lambda ev: self.q.put(("sched_ev", ev)), enabled=lambda: bool((self.cfg.get("schedule") or {}).get("enabled", True)))
         self.build()
+        self.register_caps()
         self.scheduler.start()
         self.apply_hotkey()
         try:
@@ -353,7 +355,231 @@ class App(tk.Tk):
         if self.agent is not None:
             self.agent.digest = ""
 
+    def register_caps(self):
+        caps = [
+            ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
+            ("policy_set", "设置权限档位：strict 每次确认 / auto 常规放行 / yolo 全放开，参数 mode", "mode", self._cap_policy, "界面"),
+            ("plan_mode", "开关计划模式（只读，先把方案写进计划板），参数 on", "on", self._cap_plan, "界面"),
+            ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
+            ("session_new", "新建空会话（当前对话保留，不清空）", "", self._cap_session_new, "会话"),
+            ("session_list", "列出本地会话：标题、消息数、id", "", self._cap_session_list, "会话"),
+            ("session_open", "打开某个会话，参数 query（id 或标题片段）", "query", self._cap_session_open, "会话"),
+            ("session_rename", "改会话标题，参数 id, title", "id, title", self._cap_session_rename, "会话"),
+            ("session_delete", "删除一个会话，参数 id", "id", self._cap_session_delete, "会话"),
+            ("session_export", "把会话导出成 md，参数 id, path", "id, path", self._cap_session_export, "会话"),
+            ("chat_clear", "清空当前对话与上下文（本地会话文件不动）", "", self._cap_chat_clear, "界面"),
+            ("quote_message", "把一段文字放进输入框作为引用，参数 text", "text", self._cap_quote, "界面"),
+            ("voice_read", "用系统语音朗读一段文字，参数 text", "text", self._cap_voice, "界面"),
+            ("plugin_reload", "重载本地插件目录里的 .py", "", self._cap_plugin, "扩展"),
+            ("schedule_run", "立刻跑一条定时任务，参数 id", "id", self._cap_sched_run, "扩展"),
+            ("schedule_toggle", "开关定时调度器，参数 on", "on", self._cap_sched_toggle, "扩展"),
+            ("update_now", "立刻检查 GitHub 新版本并回报结果", "", self._cap_update, "扩展"),
+            ("hotkey_set", "设置全局唤醒热键，参数 key（如 ctrl+alt+l）", "key", self._cap_hotkey, "扩展"),
+        ]
+        for name, desc, args, fn, group in caps:
+            capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
+
+    def _cap_panel(self, args):
+        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "日志": self.logs, "记忆": self.mem}
+        key = (args.get("page") or "").strip()
+        w = pages.get(key)
+        if w is None:
+            return {"ok": False, "text": "没有这个页签：%s。可选：%s" % (key, "、".join(pages.keys()))}
+        self.nb.select(w)
+        if w is self.logs:
+            self.logs.refresh()
+        elif w is self.mem:
+            self.mem.reload()
+        return {"ok": True, "text": "已切到「%s」页" % key}
+
+    def _cap_policy(self, args):
+        mode = (args.get("mode") or "").strip().lower()
+        if mode not in policy.MODES:
+            return {"ok": False, "text": "权限档位只能是 strict / auto / yolo"}
+        self.cfg.set("approve_mode", mode)
+        self.cfg.set("auto_approve", mode == "yolo")
+        self.cfg.save()
+        self.composer.sync_policy()
+        self.update_status()
+        return {"ok": True, "text": "权限已设为：%s" % policy.LABEL.get(mode, mode)}
+
+    def _cap_plan(self, args):
+        on = bool(args.get("on")) if "on" in args else (not policy.plan_mode(self.cfg))
+        self.cfg.set("plan_mode", on)
+        self.cfg.save()
+        self.composer.sync_policy()
+        self.update_status()
+        return {"ok": True, "text": "计划模式：%s" % ("开（只读，先出方案）" if on else "关（可以动手）")}
+
+    def _cap_mode(self, args):
+        mode = (args.get("mode") or "").strip().lower()
+        if mode not in ("solo", "fleet"):
+            return {"ok": False, "text": "模式只能是 solo / fleet"}
+        self.cfg.set("mode", mode)
+        self.cfg.save()
+        self.composer.mode_btn.configure(text=self.composer._mode_text())
+        self.update_status()
+        return {"ok": True, "text": "已切到%s" % ("编队（主脑拆解 + 多引擎并行）" if mode == "fleet" else "单脑带工具")}
+
+    def _cap_session_new(self, args):
+        self.new_session()
+        return {"ok": True, "text": "已新建空会话：%s" % (self.session_id or "")}
+
+    def _cap_session_list(self, args):
+        items = self.sessions.list()
+        if not items:
+            return {"ok": True, "text": "本地还没有会话。"}
+        lines = ["本地会话 %d 个：" % len(items)]
+        for s in items[:40]:
+            lines.append("- %s（%d 条）id=%s" % (s["title"], s["msgs"], s["id"]))
+        return {"ok": True, "text": "\n".join(lines)}
+
+    def _find_sessions(self, query):
+        query = (query or "").strip()
+        items = self.sessions.list()
+        if not query:
+            return []
+        return [s for s in items if s["id"] == query] or [s for s in items if query in (s["title"] or "")]
+
+    def _cap_session_open(self, args):
+        hit = self._find_sessions(args.get("query"))
+        if not hit:
+            return {"ok": False, "text": "没找到这个会话：%s" % (args.get("query") or "（空）")}
+        if self.busy:
+            return {"ok": False, "text": "当前任务还在跑，先停一下再切会话"}
+        self.load_session(hit[0]["id"])
+        return {"ok": True, "text": "已打开会话：%s（%d 条）" % (hit[0]["title"], hit[0]["msgs"])}
+
+    def _cap_session_rename(self, args):
+        sid = (args.get("id") or "").strip()
+        title = (args.get("title") or "").strip()
+        if not sid or not title:
+            return {"ok": False, "text": "要 id 和 title 两个参数"}
+        if not os.path.exists(self.sessions.path(sid)):
+            return {"ok": False, "text": "没有这个会话：%s" % sid}
+        self.sessions.rename(sid, title[:60])
+        self.refresh_sessions()
+        return {"ok": True, "text": "已改名为：%s" % title[:60]}
+
+    def _cap_session_delete(self, args):
+        sid = (args.get("id") or "").strip()
+        if not sid:
+            return {"ok": False, "text": "要 id 参数"}
+        if not os.path.exists(self.sessions.path(sid)):
+            return {"ok": False, "text": "没有这个会话：%s" % sid}
+        self.sessions.delete(sid)
+        if sid == self.session_id:
+            self.chat.clear()
+            self.history = []
+            self.session_id = None
+        self.refresh_sessions()
+        return {"ok": True, "text": "已删除会话 %s" % sid}
+
+    def _cap_session_export(self, args):
+        sid = (args.get("id") or "").strip() or (self.session_id or "")
+        path = (args.get("path") or "").strip()
+        if not sid:
+            return {"ok": False, "text": "没有可导出的会话"}
+        if not path:
+            path = os.path.join(os.path.expanduser("~"), "Desktop", "%s.md" % self.sessions.title_of(sid)) if os.name == "nt" else os.path.join("/tmp", "%s.md" % sid)
+        try:
+            self.sessions.export_md(sid, path)
+        except Exception as e:
+            return {"ok": False, "text": "导出失败：%s" % str(e)[:200]}
+        return {"ok": True, "text": "已导出：%s" % path}
+
+    def _cap_chat_clear(self, args):
+        if self.busy:
+            return {"ok": False, "text": "任务还在跑，先停止"}
+        self.clear_chat()
+        return {"ok": True, "text": "当前对话已清空（本地会话文件还在）"}
+
+    def _cap_quote(self, args):
+        text = (args.get("text") or "").strip()
+        if not text:
+            return {"ok": False, "text": "要 text 参数"}
+        self.composer.insert_quote(text)
+        return {"ok": True, "text": "已放进输入框当引用"}
+
+    def _cap_voice(self, args):
+        text = (args.get("text") or "").strip()
+        if not text:
+            return {"ok": False, "text": "要 text 参数"}
+        self.voice.speak(text[:3000], on_done=lambda r: self.q.put(("voice_msg", r)))
+        return {"ok": True, "text": "已交给语音朗读（%d 字）" % len(text[:3000])}
+
+    def _cap_plugin(self, args):
+        try:
+            from core import plugins as pluglib
+            res = pluglib.reload(self.cfg)
+        except Exception as e:
+            return {"ok": False, "text": "重载失败：%s" % str(e)[:200]}
+        self.ext_panel.refresh_plugins()
+        return {"ok": True, "text": res.get("text") or "插件已重载"}
+
+    def _cap_sched_run(self, args):
+        sid = (args.get("id") or "").strip()
+        item = self.sched_store.get(sid)
+        if not item:
+            return {"ok": False, "text": "没有这条定时任务：%s" % sid}
+        if self.busy:
+            return {"ok": False, "text": "当前有任务在跑，跑定时会撞一起；先等它结束或点停止"}
+        threading.Thread(target=self.run_scheduled, args=(item, True), daemon=True).start()
+        return {"ok": True, "text": "已开跑：%s（结果会进它的会话，跑完会在对话里提示）" % (item.get("title") or sid)}
+
+    def _cap_sched_toggle(self, args):
+        on = bool(args.get("on"))
+        sc = self.cfg.get_dict("schedule")
+        sc["enabled"] = on
+        self.cfg.save()
+        self.sched_panel.refresh()
+        return {"ok": True, "text": "定时调度器：%s" % ("开" if on else "关")}
+
+    def _cap_update(self, args):
+        self.check_update()
+        return {"ok": True, "text": "正在后台检查 GitHub 新版本，结果会写进「扩展」页并在对话里提示"}
+
+    def _cap_hotkey(self, args):
+        key = (args.get("key") or "").strip()
+        if not key:
+            return {"ok": False, "text": "要 key 参数，例如 ctrl+alt+l"}
+        hk = self.cfg.get_dict("hotkey")
+        hk["key"] = key
+        hk["enabled"] = True
+        self.cfg.save()
+        self.apply_hotkey()
+        self.ext_panel.refresh_hotkey()
+        return {"ok": True, "text": "热键已设为 %s，%s" % (key, "生效" if self.hotkey_ok else ("没生效：" + (self.hotkey_err or "被占用")))}
+
+    def cap_action(self, name, args):
+        evt = threading.Event()
+        box = {"v": None}
+        self.q.put(("cap", (name, dict(args or {}), evt, box)))
+        evt.wait(timeout=120)
+        if box["v"] is None:
+            return {"ok": False, "text": "%s 等界面回应超时（窗口可能被最小化到托盘）" % name}
+        return box["v"]
+
+    def cap_dispatch(self, name, args, evt, box):
+        cap = capabilities.get(name)
+        try:
+            if cap is None or not cap.get("run"):
+                box["v"] = {"ok": False, "text": "没有这个界面能力：%s" % name}
+                return
+            res = cap["run"](args or {}, {})
+            if isinstance(res, str):
+                res = {"ok": True, "text": res}
+            box["v"] = res if isinstance(res, dict) else {"ok": True, "text": str(res)}
+        except Exception as e:
+            box["v"] = {"ok": False, "text": "%s 出错：%s" % (name, str(e)[:300])}
+        finally:
+            evt.set()
+
     def attach_text(self, item):
+        p = item.get("path") or ""
+        ext = os.path.splitext(p)[1].lower()
+        if item.get("kind") == "image" or ext in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
+            return self.attach_image(item)
         p = item.get("path")
         try:
             size = os.path.getsize(p)
@@ -370,6 +596,71 @@ class App(tk.Tk):
         except Exception as e:
             text = "（读取失败：%s）" % e
         return {"name": item.get("name"), "text": text}
+
+    def attach_image(self, item):
+        p = item.get("path") or ""
+        name = item.get("name") or os.path.basename(p)
+        try:
+            size = os.path.getsize(p)
+        except Exception:
+            size = 0
+        if size > 8 * 1024 * 1024:
+            return {"name": name, "text": "（图片 %s 超过 8MB，没读）" % name}
+        info = "?"
+        try:
+            from PIL import Image
+            with Image.open(p) as im:
+                info = "%dx%d %s" % (im.width, im.height, im.mode)
+        except Exception:
+            pass
+        ocr = ""
+        note = ""
+        try:
+            from core import screen as screenlib
+            ocr, note = screenlib.ocr_text(p)
+        except Exception as e:
+            note = str(e)[:160]
+        body = "[图片附件] %s\n路径：%s\n尺寸：%s" % (name, p, info)
+        if (ocr or "").strip():
+            body += "\n图里的文字（OCR）：\n" + ocr.strip()[:6000]
+        elif note:
+            body += "\n（OCR 没读出字：%s）" % note
+        body += "\n要更细地看这张图，可以调 image_read(path)。"
+        return {"name": name, "text": body}
+
+    def quote_text(self, text):
+        text = (text or "").strip()
+        if not text:
+            return
+        self.composer.insert_quote(text)
+        self.toast("已引用，接着写你要改的地方")
+
+    def delete_messages(self, msgs):
+        if self.busy:
+            self.toast("先停止当前任务再删消息")
+            return
+        msgs = [m for m in (msgs or []) if m]
+        if not msgs:
+            return
+        if len(msgs) > 1 and not messagebox.askyesno("删除消息", "删掉这 %d 条消息？当前会话文件里的对应记录也会一起删。" % len(msgs)):
+            return
+        for m in list(msgs):
+            self.chat.remove_msg(m)
+            if self.session_id:
+                self.sessions.delete_record(self.session_id, "assistant" if m.get("role") == "assistant" else "user", m.get("text") or "")
+            self._drop_history(m)
+        self.refresh_sessions()
+        self.toast("已删除 %d 条消息" % len(msgs))
+
+    def _drop_history(self, m):
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        want = (m.get("text") or "").strip()
+        for i, h in enumerate(self.history):
+            if h.get("role") != role:
+                continue
+            if (h.get("content") or "").strip() == want:
+                self.history.pop(i)
+                return
 
     def send(self, text, files=None):
         spec = commands.parse(text)
@@ -415,6 +706,7 @@ class App(tk.Tk):
         io.approve = self.approve_blocking
         io.ask = self.ask_blocking
         io.plan = lambda items: self.q.put(("plan_update", items))
+        io.act = self.cap_action
         mode = (self.cfg.get("mode") or "solo").lower()
         if mode == "fleet":
             fio = FleetIO()
@@ -504,6 +796,8 @@ class App(tk.Tk):
             self.task_command(arg)
         elif name == "plugin":
             self.plugin_command(arg)
+        elif name == "cap":
+            self.cap_command(arg)
         elif name == "update":
             self.check_update()
         elif name == "about":
@@ -515,6 +809,38 @@ class App(tk.Tk):
             self.chat.append_system("蜥蜴AI Agent v%s\n线路：%s · 模型：%s\n工具：%d 个\n工作目录：%s\n上下文预算：%d 字（现在 %d 字）\n权限：%s" % (VERSION, self.cfg.get("provider"), self.cfg.get("model"), len(toolmod.TOOLS), wd, context.budget(self.cfg), context.chars(self.history), policy.describe(self.cfg)))
         else:
             self.chat.append_system("没有 /%s 这个命令，输入 /help 看清单" % name)
+
+    def cap_command(self, arg):
+        arg = (arg or "").strip()
+        if not arg:
+            self.chat.append_system(capabilities.listing())
+            return
+        name, _sep, rest = arg.partition(" ")
+        cap = capabilities.get(name)
+        if cap is None:
+            self.chat.append_system("没有这个能力：%s。输入 /cap 看全部" % name)
+            return
+        args = {}
+        rest = rest.strip()
+        if rest:
+            try:
+                args = json.loads(rest)
+            except Exception:
+                self.chat.append_system("参数要 JSON，例如 /cap panel {\"page\": \"日志\"}")
+                return
+            if not isinstance(args, dict):
+                self.chat.append_system("参数要一个 JSON 对象")
+                return
+        if cap.get("ui"):
+            try:
+                res = cap["run"](args, {})
+            except Exception as e:
+                res = {"ok": False, "text": str(e)[:300]}
+        else:
+            res = capabilities.run(name, args, {"cfg": self.cfg, "owner": self.session_id or "adhoc"})
+        if isinstance(res, str):
+            res = {"ok": True, "text": res}
+        self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + name + "\n" + str(res.get("text") or ""))
 
     def compact_now(self):
         if self.busy:
@@ -749,9 +1075,9 @@ class App(tk.Tk):
                 self.chat.thinking_stop()
             self.update_status()
         elif kind == "tool":
-            pass
+            self.chat.tool_card(payload)
         elif kind == "tool_result":
-            pass
+            self.chat.card_result(payload)
         elif kind == "final":
             self.last_answer = payload
             self.chat.render_formatted(payload)
@@ -831,6 +1157,9 @@ class App(tk.Tk):
         elif kind == "plan_update":
             self.plan_panel.update_items(payload)
             self.nb.select(self.plan_panel)
+        elif kind == "cap":
+            name, args, evt, box = payload
+            self.cap_dispatch(name, args, evt, box)
         elif kind == "approve":
             name, args, evt, box = payload
 

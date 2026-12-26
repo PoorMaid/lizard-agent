@@ -20,6 +20,7 @@ NAMES = {
     "cmd": "自定义命令：/cmd 列表，/cmd add 名称 内容…，/cmd show 名称，/cmd del 名称",
     "task": "定时任务：/task 列表，/task add 时间 | 提示词，/task run id，/task on|off id，/task del id",
     "plugin": "本地插件：/plugin 列表，/plugin reload，/plugin dir，/plugin example",
+    "cap": "全局能力：/cap 看清单，/cap 名称 {json} 直接执行（界面动作也能做）",
     "update": "检查 GitHub 上的最新版本",
     "about": "版本与线路信息",
 }

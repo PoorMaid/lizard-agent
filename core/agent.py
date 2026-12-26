@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from . import context, engines, errors, flowgraph, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
+from . import capabilities, context, engines, errors, flowgraph, jobs, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
 from .logs import LOG
 from .memory import MEM
 from .runner import Cancel, limit_text, Runner, trim_messages
@@ -30,6 +30,7 @@ class IO(object):
         self.approve = None
         self.ask = None
         self.plan = None
+        self.act = None
 
 
 class Agent(object):
@@ -166,6 +167,7 @@ class Agent(object):
                 if c.on_error:
                     c.on_error("已停止")
                 return
+            self._drain_jobs(messages)
             buf = {"text": ""}
             state = {"mode": "unknown"}
 
@@ -367,8 +369,38 @@ class Agent(object):
                 self.io.on_retry(n, err, wait)
         return cb
 
+    def _job_owner(self):
+        return self.session_id or "adhoc"
+
+    def _drain_jobs(self, messages):
+        try:
+            done = jobs.take(self._job_owner())
+        except Exception:
+            done = []
+        if not done:
+            return
+        lines = ["【后台作业回报】下面这些是早先丢到后台的活，结果现在回来了，直接接着用："]
+        for j in done:
+            lines.append("\n【%s %s · %s %.1fs】\n%s" % (j.id, j.label, "完成" if j.ok else "失败", j.elapsed(), (j.text or "（没有输出）")[:6000]))
+        messages.append({"role": "user", "content": "\n".join(lines)})
+        self._note("后台作业回来了 %d 个" % len(done), "、".join(j.label for j in done))
+
     def _special(self, name, args):
         c = self.io
+        if capabilities.has(name):
+            cap = capabilities.get(name)
+            if cap.get("ui"):
+                if not c.act:
+                    return "（失败）当前界面不支持 %s，这个动作要有人在窗口旁边" % name
+                try:
+                    res = c.act(name, dict(args or {}))
+                except Exception as e:
+                    return "（失败）%s 没做成：%s" % (name, str(e)[:300])
+                if isinstance(res, dict):
+                    return ("✓ " if res.get("ok") else "（失败）") + str(res.get("text") or "")
+                return "✓ " + str(res)
+            out = capabilities.run(name, args, {"cfg": self.cfg, "cancel": self.cancel, "owner": self._job_owner()})
+            return ("✓ " if out.get("ok") else "（失败）") + str(out.get("text") or "")
         if name == "ask_user":
             if self._asked >= 1:
                 return "（不要再问）这一轮已经问过用户一次了。按已有选择继续；真要再问，就把问题写进最终回答里让用户回。"

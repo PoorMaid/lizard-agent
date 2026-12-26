@@ -407,3 +407,15 @@ class Sessions(object):
             os.remove(self.path(sid))
         except Exception:
             pass
+
+    def delete_record(self, sid, role, text):
+        recs = self.load(sid)
+        want = (text or "").strip()
+        for i, r in enumerate(recs):
+            if r.get("role") != role:
+                continue
+            if (r.get("text") or "").strip() == want:
+                recs.pop(i)
+                self.rewrite(sid, recs)
+                return True
+        return False

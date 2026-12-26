@@ -9,7 +9,7 @@ import time
 
 import requests
 
-from . import diff, screen, undo, workspace
+from . import capabilities, diff, jobs, screen, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -655,6 +655,26 @@ def delegate(task, engine="", cfg=None):
 
 
 
+def image_read(path="", mode="ocr", cfg=None):
+    p = _abs(path)
+    if not os.path.isfile(p):
+        return {"ok": False, "text": "没有这个图片文件：%s" % (p or path)}
+    info = ""
+    try:
+        from PIL import Image
+        with Image.open(p) as im:
+            info = "%dx%d %s" % (im.width, im.height, im.mode)
+    except Exception as e:
+        info = "尺寸读不出（%s）" % short_err(e)
+    text = ""
+    note = ""
+    try:
+        text, note = screen.ocr_text(p)
+    except Exception as e:
+        note = short_err(e)
+    return {"ok": True, "text": "图片：%s\n尺寸：%s\nOCR 文字：\n%s\n%s" % (p, info or "?", (text or "").strip() or "（没识别到文字）", ("说明：" + note) if note else "")}
+
+
 def schedule_add(title="", when="", prompt="", mode="solo", cfg=None):
     from . import schedule as sched
     item, err = sched.Schedule().add(title, when, prompt, mode)
@@ -749,11 +769,16 @@ TOOLS = {
     "schedule_del": {"desc": "删掉一个定时任务，参数 id（schedule_list 里的那个）", "risky": False, "fn": schedule_del, "args": "id"},
     "plugin_list": {"desc": "列出本地插件目录里加载到的自定义工具（plug__名字）和失败原因", "risky": False, "fn": plugin_list, "args": ""},
     "update_check": {"desc": "检查 GitHub 上有没有新版本，返回当前版本/最新版本/更新说明", "risky": False, "fn": update_check, "args": ""},
+    "image_read": {"desc": "读一张图片：尺寸 + 系统 OCR 文字（截图、照片里的字都能读），参数 path", "risky": False, "fn": image_read, "args": "path"},
 }
 
 
 def tool_doc(cfg=None):
     rows = ["- %s(%s)：%s" % (n, m["args"], m["desc"]) for n, m in TOOLS.items() if not m.get("special")]
+    doc = capabilities.doc()
+    if doc:
+        rows.append("全局能力（直接调用，界面类会真去操作窗口）：")
+        rows.append(doc)
     if cfg is not None:
         try:
             from . import mcp as _mcp
@@ -790,6 +815,9 @@ def meta_of(name, cfg=None):
         return meta
     if str(name).startswith("mcp__"):
         return {"desc": "MCP 外部工具", "risky": False, "fn": None, "args": "", "mcp": True}
+    if capabilities.has(name):
+        c = capabilities.get(name)
+        return {"desc": c.get("desc") or "全局能力", "risky": bool(c.get("risky")), "fn": None, "args": c.get("args") or "", "special": True, "cap": True}
     if str(name).startswith("plug__"):
         try:
             from . import plugins as _plugins
@@ -810,6 +838,8 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
     if str(name).startswith("plug__"):
         from . import plugins as _plugins
         return _plugins.call(name, args, cfg)
+    if capabilities.has(name):
+        return capabilities.run(name, args, {"cfg": cfg, "owner": "tool"})
     meta = TOOLS.get(name)
     if not meta:
         return {"ok": False, "text": "没有这个工具：%s" % name}
@@ -835,7 +865,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)
