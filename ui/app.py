@@ -192,6 +192,7 @@ class App(tk.Tk):
         self.toast_lbl.pack(side="right", padx=theme.px(12))
         self.refresh_sessions()
         self.update_status()
+        self.bind("<Control-f>", lambda e: self.open_search())
 
     def check_engine(self):
         prov = self.cfg.get("provider")
@@ -830,6 +831,8 @@ class App(tk.Tk):
             self.retry_last()
         elif name == "stop":
             self.stop()
+        elif name in ("search", "find"):
+            self.open_search()
         elif name == "log":
             self.nb.select(self.logs)
             self.logs.refresh()

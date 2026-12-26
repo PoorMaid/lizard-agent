@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.4"
+VERSION = "1.14.5"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -24,6 +24,12 @@ def selftest(with_ui=False):
             from ui.app import App
             app = App()
             app.update_idletasks()
+            app.open_search()
+            app.update_idletasks()
+            win = getattr(app, "search_win", None)
+            if win is not None:
+                win.update_idletasks()
+                win.destroy()
             app.destroy()
         LOG.info("selftest", "打包自检通过%s" % ("（含界面）" if with_ui else ""))
         return 0
