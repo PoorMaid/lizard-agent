@@ -24,6 +24,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install requests pillow pyinstaller winsdk edge-tts miniaudio sherpa-onnx numpy python-docx pypdf
 
+      - name: selftest
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python tests/unit.py
+          python tests/flow.py
+
       - name: build
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui --collect-submodules winsdk --collect-submodules PIL --collect-all winsdk --collect-all miniaudio --collect-all sherpa_onnx --hidden-import PIL.ImageGrab --hidden-import edge_tts --hidden-import numpy --hidden-import sherpa_onnx --hidden-import docx --hidden-import pypdf --collect-submodules docx lizard_agent.py
