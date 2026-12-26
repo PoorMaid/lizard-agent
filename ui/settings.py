@@ -1,0 +1,291 @@
+import json
+import os
+import threading
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from core import providers
+from core.config import ROOT
+from core.memory import MEM
+from . import theme
+
+
+def field(parent, label, row, value="", width=46, secret=False):
+    theme.label(parent, label, "small", fg=theme.SUB).grid(row=row, column=0, sticky="w", padx=(0, theme.px(10)), pady=theme.px(5))
+    e = theme.entry(parent, width=width, show="•" if secret else None)
+    e.insert(0, str(value if value is not None else ""))
+    e.grid(row=row, column=1, sticky="we", pady=theme.px(5))
+    return e
+
+
+def check(parent, label, row, value=True, col=0):
+    v = tk.BooleanVar(value=bool(value))
+    c = tk.Checkbutton(parent, text=label, variable=v, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0)
+    c.grid(row=row, column=col, sticky="w", pady=theme.px(3))
+    return v
+
+
+class Settings(tk.Toplevel):
+    def __init__(self, master, app):
+        tk.Toplevel.__init__(self, master)
+        self.app = app
+        self.cfg = app.cfg
+        self.title("设置")
+        self.configure(bg=theme.PANEL)
+        self.geometry("%dx%d" % (theme.px(800), theme.px(720)))
+        self.minsize(theme.px(700), theme.px(560))
+        self.transient(master)
+        nb = ttk.Notebook(self)
+        nb.pack(fill="both", expand=True, padx=theme.px(10), pady=theme.px(10))
+        self.tab_engine = theme.frame(nb)
+        self.tab_inject = theme.frame(nb)
+        self.tab_behavior = theme.frame(nb)
+        self.tab_data = theme.frame(nb)
+        nb.add(self.tab_engine, text="引擎")
+        nb.add(self.tab_inject, text="网页注入")
+        nb.add(self.tab_behavior, text="行为")
+        nb.add(self.tab_data, text="数据")
+        self.build_engine()
+        self.build_inject()
+        self.build_behavior()
+        self.build_data()
+        bottom = theme.frame(self)
+        bottom.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(12)))
+        theme.button(bottom, "保存", self.save, kind="primary").pack(side="right")
+        theme.button(bottom, "取消", self.destroy).pack(side="right", padx=theme.px(8))
+        theme.button(bottom, "恢复默认引擎", self.reset_engine, small=True).pack(side="left")
+
+    def build_engine(self):
+        p = self.tab_engine
+        p.columnconfigure(1, weight=1)
+        self.pvar = tk.StringVar(value=self.cfg.get("provider"))
+        row = theme.frame(p)
+        row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(theme.px(8), theme.px(4)))
+        theme.label(row, "线路", "h2").pack(side="left", padx=(0, theme.px(10)))
+        for key, txt in (("pollinations", "Pollinations 免登录"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
+            tk.Radiobutton(row, text=txt, value=key, variable=self.pvar, command=self.on_provider, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0).pack(side="left", padx=(0, theme.px(10)))
+        theme.label(p, "免登录线路匿名档模型有限；网页注入用于把站点自己的对话接口接到本地，页面不用打开。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
+        self.model_e = field(p, "模型", 2, self.cfg.get("model"))
+        theme.button(p, "拉列表", self.fetch_models, small=True).grid(row=2, column=2, sticky="w")
+        theme.label(p, "温度", "small", fg=theme.SUB).grid(row=3, column=0, sticky="w", pady=theme.px(5))
+        self.temp_e = theme.entry(p, width=10)
+        self.temp_e.insert(0, str(self.cfg.get("temperature")))
+        self.temp_e.grid(row=3, column=1, sticky="w")
+        theme.label(p, "最大输出 token", "small", fg=theme.SUB).grid(row=4, column=0, sticky="w", pady=theme.px(5))
+        self.max_e = theme.entry(p, width=10)
+        self.max_e.insert(0, str(self.cfg.get("max_tokens")))
+        self.max_e.grid(row=4, column=1, sticky="w")
+        self.stream_v = check(p, "流式输出（更快看到字）", 5, self.cfg.get("stream"))
+        cc = self.cfg.get("custom") or {}
+        self.base_e = field(p, "自定义 base_url", 6, cc.get("base_url"), width=52)
+        self.key_e = field(p, "自定义 key", 7, cc.get("key"), secret=True)
+        self.cmodel_e = field(p, "自定义模型", 8, cc.get("model"))
+        theme.label(p, "base_url 例：https://xxx/v1 或 https://xxx/v1/chat/completions", "tiny", fg=theme.DIM).grid(row=9, column=1, sticky="w")
+        theme.button(p, "测这条线路", self.test_engine).grid(row=10, column=1, sticky="w", pady=theme.px(8))
+        self.test_out = theme.text_widget(p, height=8, mono=True)
+        self.test_out.grid(row=11, column=0, columnspan=3, sticky="we", pady=theme.px(4))
+        self.on_provider()
+
+    def on_provider(self):
+        key = self.pvar.get()
+        state = "normal" if key == "custom" else "disabled"
+        for e in (self.base_e, self.key_e, self.cmodel_e):
+            e.configure(state=state)
+        if key == "pollinations" and not (self.model_e.get() or "").strip():
+            self.model_e.delete(0, "end")
+            self.model_e.insert(0, "openai-fast")
+
+    def ui(self, fn):
+        try:
+            self.after(0, fn)
+        except Exception:
+            pass
+
+    def fetch_models(self):
+        self.collect()
+        cfg = dict(self.cfg.data)
+
+        def work():
+            prov = providers.build(cfg)
+            rows = []
+            if isinstance(prov, providers.Pollinations):
+                rows = prov.models(cfg)
+            else:
+                info = providers.probe_openai(self.base_e.get().strip(), cfg, self.key_e.get().strip())
+                rows = [{"name": m, "tier": "", "vision": False} for m in info.get("models", [])]
+                if not info.get("ok"):
+                    self.ui(lambda: self.write_test("拉列表失败：" + info.get("note", "")))
+                    return
+            if not rows:
+                self.ui(lambda: self.write_test("没取到模型列表，可以直接手填模型名"))
+                return
+            text = "\n".join("%s  %s%s" % (r.get("name"), r.get("tier") or "", "  [视觉]" if r.get("vision") else "") for r in rows[:40])
+            self.ui(lambda: self.write_test("可用模型：\n" + text))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def write_test(self, text):
+        self.test_out.configure(state="normal")
+        self.test_out.delete("1.0", "end")
+        self.test_out.insert("1.0", text)
+        self.test_out.configure(state="disabled")
+
+    def test_engine(self):
+        self.write_test("测试中…")
+        self.collect()
+        cfg = dict(self.cfg.data)
+
+        def work():
+            try:
+                prov = providers.build(cfg)
+                res = prov.chat([{"role": "user", "content": "用一句中文回答：你在吗"}], cfg)
+                msg = "线路连通 ✓\n模型：%s\n用时：%.1fs\n回复：%s" % (res.model or cfg.get("model"), res.latency, (res.text or "").strip()[:300])
+            except Exception as e:
+                msg = "失败 ✗\n" + str(e)
+            self.ui(lambda: self.write_test(msg))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def build_inject(self):
+        p = self.tab_inject
+        p.columnconfigure(1, weight=1)
+        spec = self.cfg.sub("inject")
+        theme.label(p, "把站点自己的对话请求复制进来，软件后台直连，界面完全自绘。", "small", fg=theme.SUB).grid(row=0, column=0, columnspan=3, sticky="w", pady=(theme.px(8), theme.px(6)))
+        self.i_name = field(p, "名字", 1, spec.get("name"))
+        self.i_base = field(p, "站点 base_url", 2, spec.get("base_url"), width=52)
+        self.i_path = field(p, "对话接口路径", 3, spec.get("chat_path"), width=52)
+        self.i_method = field(p, "方法", 4, spec.get("method") or "POST", width=10)
+        self.i_mode = field(p, "流式模式 sse / json", 5, spec.get("stream_mode") or "sse", width=10)
+        self.i_tpath = field(p, "流式取字路径", 6, spec.get("text_path") or "choices.0.delta.content", width=40)
+        self.i_fpath = field(p, "整体取字路径", 7, spec.get("final_text_path") or "choices.0.message.content", width=40)
+        theme.label(p, "headers（JSON）", "small", fg=theme.SUB).grid(row=8, column=0, sticky="nw", pady=theme.px(5))
+        self.i_headers = theme.text_widget(p, height=4, mono=True)
+        self.i_headers.grid(row=8, column=1, columnspan=2, sticky="we", pady=theme.px(4))
+        self.i_headers.insert("1.0", json.dumps(spec.get("headers") or {}, ensure_ascii=False, indent=2))
+        theme.label(p, "body 模板（留空自动按 messages 生成）", "small", fg=theme.SUB).grid(row=9, column=0, sticky="nw", pady=theme.px(5))
+        self.i_body = theme.text_widget(p, height=5, mono=True)
+        self.i_body.grid(row=9, column=1, columnspan=2, sticky="we", pady=theme.px(4))
+        self.i_body.insert("1.0", spec.get("body_template") or "")
+        theme.label(p, "模板占位：{{model}} {{prompt}} {{messages}}", "tiny", fg=theme.DIM).grid(row=10, column=1, columnspan=2, sticky="w")
+        self.i_cookie = field(p, "Cookie（可选，整串粘贴）", 11, spec.get("cookie") or "", secret=True)
+        prow = theme.frame(p)
+        prow.grid(row=12, column=0, columnspan=3, sticky="w", pady=theme.px(8))
+        theme.button(prow, "探测站点接口", self.probe_site).pack(side="left")
+        theme.label(prow, "填 base_url 后点这里，抓首页与 JS 里的候选接口", "tiny", fg=theme.DIM).pack(side="left", padx=theme.px(8))
+        self.probe_out = theme.text_widget(p, height=10, mono=True)
+        self.probe_out.grid(row=13, column=0, columnspan=3, sticky="nsew", pady=theme.px(4))
+
+    def probe_site(self):
+        url = self.i_base.get().strip()
+        self.probe_out.delete("1.0", "end")
+        if not url:
+            self.probe_out.insert("1.0", "先填站点 base_url，例如 https://站点域名")
+            return
+        self.probe_out.insert("1.0", "探测中…")
+        cfg = dict(self.cfg.data)
+
+        def work():
+            from core import webprobe
+            res = webprobe.probe_site(url, cfg)
+            text = webprobe.render_probe(res)
+            self.ui(lambda: (self.probe_out.delete("1.0", "end"), self.probe_out.insert("1.0", text)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def build_behavior(self):
+        p = self.tab_behavior
+        p.columnconfigure(1, weight=1)
+        self.steps_e = field(p, "最大步数", 0, self.cfg.get("max_steps"), width=12)
+        self.inchars_e = field(p, "单次输入字符上限", 1, self.cfg.get("max_input_chars"), width=12)
+        self.hist_e = field(p, "带多少条历史", 2, self.cfg.get("max_history"), width=12)
+        self.retry_e = field(p, "失败重试次数", 3, self.cfg.get("retries"), width=12)
+        self.interval_e = field(p, "两次请求最小间隔（秒，0=不限）", 4, self.cfg.get("min_interval"), width=12)
+        self.tc_e = field(p, "连接超时（秒）", 5, self.cfg.get("timeout_connect"), width=12)
+        self.tr_e = field(p, "读取超时（秒）", 6, self.cfg.get("timeout_read"), width=12)
+        self.proxy_e = field(p, "代理（可选 host:port）", 7, self.cfg.get("proxy"), width=30)
+        self.auto_v = check(p, "自动批准命令/写文件（默认关）", 8, self.cfg.get("auto_approve"))
+        self.shell_v = check(p, "允许执行命令", 9, self.cfg.get("allow_shell"))
+        self.write_v = check(p, "允许写文件", 10, self.cfg.get("allow_write"))
+        theme.label(p, "失败会退避重试；429 等更久。改完点保存。", "tiny", fg=theme.DIM).grid(row=11, column=0, columnspan=2, sticky="w", pady=theme.px(6))
+
+    def build_data(self):
+        p = self.tab_data
+        theme.label(p, "本地数据目录：%s" % ROOT, "small", fg=theme.SUB).pack(anchor="w", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
+        row = theme.frame(p)
+        row.pack(anchor="w", padx=theme.px(10))
+        theme.button(row, "打开目录", self.open_root, small=True).pack(side="left")
+        theme.button(row, "导出记忆", self.export_memory, small=True).pack(side="left", padx=theme.px(8))
+        theme.button(row, "清空记忆", self.clear_memory, small=True, kind="danger").pack(side="left")
+        theme.label(p, "记忆在本地 memory.json，网页那侧的会话摘要会一起注入提示词。", "tiny", fg=theme.DIM).pack(anchor="w", padx=theme.px(10), pady=theme.px(10))
+
+    def open_root(self):
+        try:
+            os.startfile(ROOT)
+        except Exception:
+            pass
+
+    def export_memory(self):
+        from tkinter import filedialog
+        p = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if p:
+            MEM.export(p)
+            messagebox.showinfo("完成", "已导出到 " + p, parent=self)
+
+    def clear_memory(self):
+        if messagebox.askyesno("确认", "清空全部本地记忆？", parent=self):
+            MEM.clear()
+            self.app.refresh_memory()
+
+    def collect(self):
+        c = self.cfg
+        c.set("provider", self.pvar.get())
+        c.set("model", self.model_e.get().strip())
+        try:
+            c.set("temperature", float(self.temp_e.get() or 0.6))
+        except Exception:
+            c.set("temperature", 0.6)
+        try:
+            c.set("max_tokens", int(self.max_e.get() or 1400))
+        except Exception:
+            c.set("max_tokens", 1400)
+        c.set("stream", bool(self.stream_v.get()))
+        custom = c.sub("custom")
+        custom["base_url"] = self.base_e.get().strip()
+        custom["key"] = self.key_e.get().strip()
+        custom["model"] = self.cmodel_e.get().strip()
+        spec = c.sub("inject")
+        spec["name"] = self.i_name.get().strip()
+        spec["base_url"] = self.i_base.get().strip()
+        spec["chat_path"] = self.i_path.get().strip()
+        spec["method"] = self.i_method.get().strip() or "POST"
+        spec["stream_mode"] = self.i_mode.get().strip() or "sse"
+        spec["text_path"] = self.i_tpath.get().strip()
+        spec["final_text_path"] = self.i_fpath.get().strip()
+        try:
+            spec["headers"] = json.loads(self.i_headers.get("1.0", "end").strip() or "{}")
+        except Exception:
+            spec["headers"] = {"Content-Type": "application/json"}
+        spec["body_template"] = self.i_body.get("1.0", "end").strip()
+        spec["cookie"] = self.i_cookie.get().strip()
+        for key, e, cast, dflt in (("max_steps", self.steps_e, int, 8), ("max_input_chars", self.inchars_e, int, 24000), ("max_history", self.hist_e, int, 30), ("retries", self.retry_e, int, 2), ("min_interval", self.interval_e, float, 0.0), ("timeout_connect", self.tc_e, float, 15.0), ("timeout_read", self.tr_e, float, 180.0)):
+            try:
+                c.set(key, cast(e.get()))
+            except Exception:
+                c.set(key, dflt)
+        c.set("proxy", self.proxy_e.get().strip())
+        c.set("auto_approve", bool(self.auto_v.get()))
+        c.set("allow_shell", bool(self.shell_v.get()))
+        c.set("allow_write", bool(self.write_v.get()))
+
+    def save(self):
+        self.collect()
+        self.cfg.save()
+        self.app.on_config_saved()
+        self.destroy()
+
+    def reset_engine(self):
+        self.pvar.set("pollinations")
+        self.model_e.delete(0, "end")
+        self.model_e.insert(0, "openai-fast")
+        self.on_provider()
+        self.write_test("已切回 Pollinations 免登录，保存后生效")

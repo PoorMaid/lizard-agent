@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+dist/
+build/
+*.spec
+.venv/
+tests/_w.txt
+*.png

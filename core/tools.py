@@ -1,0 +1,259 @@
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+import requests
+
+from . import screen
+from .config import ROOT
+from .logs import LOG
+from .memory import MEM
+from .providers import UA, short_err
+
+IS_WIN = os.name == "nt"
+
+
+def _shell_cmd(cmd):
+    if IS_WIN:
+        return ["powershell", "-NoProfile", "-Command", cmd]
+    return ["/bin/sh", "-lc", cmd]
+
+
+def _clip_get():
+    try:
+        r = subprocess.run(_shell_cmd("Get-Clipboard -Raw") if IS_WIN else ["xclip", "-selection", "clipboard", "-o"], capture_output=True, timeout=20)
+        return (r.stdout or b"").decode("utf-8", errors="ignore").strip()
+    except Exception as e:
+        return "读取剪贴板失败：" + short_err(e)
+
+
+def _clip_set(text):
+    try:
+        if IS_WIN:
+            p = subprocess.run(_shell_cmd("$input | Set-Clipboard"), input=(text or "").encode("utf-8"), capture_output=True, timeout=20)
+        else:
+            p = subprocess.run(["xclip", "-selection", "clipboard"], input=(text or "").encode("utf-8"), capture_output=True, timeout=20)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def _fmt_size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return "%.1f%s" % (n, unit)
+        n /= 1024.0
+
+
+def fs_list(path="."):
+    p = os.path.expandvars(os.path.expanduser(path or "."))
+    if not os.path.exists(p):
+        return {"ok": False, "text": "路径不存在：%s" % p}
+    if os.path.isfile(p):
+        st = os.stat(p)
+        return {"ok": True, "text": "%s  文件  %s  %s" % (p, _fmt_size(st.st_size), time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))}
+    rows = []
+    try:
+        with os.scandir(p) as it:
+            for i, e in enumerate(it):
+                if i >= 300:
+                    rows.append("... 超过 300 项，已截断")
+                    break
+                try:
+                    if e.is_dir():
+                        rows.append("[DIR]  " + e.name)
+                    else:
+                        rows.append("[%6s] %s" % (_fmt_size(e.stat().st_size), e.name))
+                except Exception:
+                    rows.append("[????] " + e.name)
+    except Exception as e:
+        return {"ok": False, "text": "列目录失败：" + short_err(e)}
+    return {"ok": True, "text": "目录 %s 共 %d 项\n%s" % (p, len(rows), "\n".join(rows))}
+
+
+def fs_read(path, offset=0, limit=200):
+    p = os.path.expandvars(os.path.expanduser(path or ""))
+    if not os.path.isfile(p):
+        return {"ok": False, "text": "文件不存在：%s" % p}
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except Exception as e:
+        return {"ok": False, "text": "读取失败：" + short_err(e)}
+    offset = max(0, int(offset or 0))
+    limit = max(1, min(2000, int(limit or 200)))
+    chunk = lines[offset:offset + limit]
+    body = "".join("%5d| %s" % (i + offset + 1, ln.rstrip("\n")[:400] + "\n") for i, ln in enumerate(chunk))
+    if offset + limit < len(lines):
+        tail = "\n[cursor %d/%d 行，下一段用 offset=%d]" % (offset + limit, len(lines), offset + limit)
+    else:
+        tail = "\n[已到末尾，共 %d 行]" % len(lines)
+    return {"ok": True, "text": "文件 %s（%d 行）\n%s%s" % (p, len(lines), body, tail)}
+
+
+def fs_write(path, content, mode="append"):
+    p = os.path.expandvars(os.path.expanduser(path or ""))
+    d = os.path.dirname(p)
+    if d and not os.path.isdir(d):
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception as e:
+            return {"ok": False, "text": "建目录失败：" + short_err(e)}
+    try:
+        with open(p, "w" if mode == "overwrite" else "a", encoding="utf-8") as f:
+            f.write(content or "")
+        return {"ok": True, "text": "%s %s（%d 字符）" % ("已覆盖" if mode == "overwrite" else "已追加", p, len(content or ""))}
+    except Exception as e:
+        return {"ok": False, "text": "写入失败：" + short_err(e)}
+
+
+def fs_search(root, pattern, glob="*", max_hits=60):
+    r = os.path.expandvars(os.path.expanduser(root or "."))
+    if not os.path.isdir(r):
+        return {"ok": False, "text": "目录不存在：%s" % r}
+    try:
+        rx = re.compile(pattern)
+    except Exception as e:
+        return {"ok": False, "text": "正则无效：" + str(e)}
+    hits = []
+    scanned = 0
+    skip = {".git", "node_modules", "__pycache__", ".venv", "venv", "build", "dist", "AppData"}
+    for base, dirs, files in os.walk(r):
+        dirs[:] = [d for d in dirs if d not in skip]
+        for name in files:
+            if not fnmatch.fnmatch(name, glob):
+                continue
+            full = os.path.join(base, name)
+            try:
+                if os.path.getsize(full) > 4 * 1024 * 1024:
+                    continue
+            except Exception:
+                continue
+            scanned += 1
+            if scanned > 4000:
+                break
+            try:
+                with open(full, "r", encoding="utf-8", errors="ignore") as f:
+                    for i, line in enumerate(f, 1):
+                        if rx.search(line):
+                            hits.append("%s:%d: %s" % (full, i, line.strip()[:200]))
+                            if len(hits) >= max_hits:
+                                break
+            except Exception:
+                continue
+            if len(hits) >= max_hits:
+                break
+        if len(hits) >= max_hits or scanned > 4000:
+            break
+    return {"ok": True, "text": "扫描 %d 个文件，命中 %d 条\n%s" % (scanned, len(hits), "\n".join(hits) if hits else "（无命中）")}
+
+
+def sh_run(command, cwd="", timeout=90):
+    cwd = os.path.expandvars(os.path.expanduser(cwd or "")) or None
+    t0 = time.time()
+    try:
+        p = subprocess.run(_shell_cmd(command), cwd=cwd, capture_output=True, timeout=max(5, int(timeout or 90)))
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "text": "命令超时（%ss）：%s" % (timeout, command)}
+    except Exception as e:
+        return {"ok": False, "text": "启动失败：" + short_err(e)}
+    out = (p.stdout or b"").decode("utf-8", errors="ignore")
+    err = (p.stderr or b"").decode("utf-8", errors="ignore")
+    text = "退出码 %d，用时 %.1fs\n--- stdout ---\n%s\n--- stderr ---\n%s" % (p.returncode, time.time() - t0, out.strip()[:6000], err.strip()[:2000])
+    return {"ok": p.returncode == 0, "text": text}
+
+
+def screen_read(mode="text", region=None):
+    if mode == "image":
+        path, size = screen.grab(region=region)
+        return {"ok": True, "text": "截图已保存 %s  尺寸 %dx%d" % (path, size[0], size[1]), "path": path}
+    res = screen.grab_and_read(region=region)
+    if res["text"] is None:
+        return {"ok": False, "text": "截屏成功但 OCR 不可用（%s），图在 %s" % (res["note"], res["path"]), "path": res["path"]}
+    txt = res["text"].strip()
+    return {"ok": True, "text": "屏幕文字（%dx%d，图 %s）：\n%s" % (res["size"][0], res["size"][1], res["path"], txt[:6000] if txt else "（没有识别到文字）"), "path": res["path"]}
+
+
+def web_get(url, max_chars=6000):
+    if not url.startswith("http"):
+        url = "https://" + url
+    try:
+        r = requests.get(url, headers={"User-Agent": UA}, timeout=(15, 60))
+        body = r.text or ""
+        body = re.sub(r"(?is)<script.*?</script>|<style.*?</style>", " ", body)
+        body = re.sub(r"(?s)<[^>]+>", " ", body)
+        body = re.sub(r"\s+", " ", body).strip()
+        return {"ok": r.status_code == 200, "text": "HTTP %s %s\n%s" % (r.status_code, url, body[:max_chars])}
+    except Exception as e:
+        return {"ok": False, "text": "抓取失败：" + short_err(e)}
+
+
+def app_open(target):
+    try:
+        if IS_WIN:
+            os.startfile(target)
+        else:
+            subprocess.Popen(["xdg-open", target])
+        return {"ok": True, "text": "已打开：" + target}
+    except Exception as e:
+        return {"ok": False, "text": "打开失败：" + short_err(e)}
+
+
+def log_tail(n=120):
+    lines = LOG.tail(int(n or 120))
+    return {"ok": True, "text": "最近 %d 条日志：\n%s" % (len(lines), "\n".join(lines))}
+
+
+def sys_info():
+    import platform
+    info = {"os": platform.platform(), "python": platform.python_version(), "cwd": os.getcwd(), "appdata": ROOT}
+    st = screen.ocr_status()
+    info["ocr"] = st["note"]
+    info["screen"] = "%dx%d" % screen.screen_size()
+    return {"ok": True, "text": json.dumps(info, ensure_ascii=False, indent=2)}
+
+
+TOOLS = {
+    "fs_list": {"desc": "列出目录内容，参数 path", "risky": False, "fn": fs_list, "args": "path"},
+    "fs_read": {"desc": "分段读文件，参数 path, offset(0开始), limit(行数)", "risky": False, "fn": fs_read, "args": "path, offset, limit"},
+    "fs_write": {"desc": "写文件，参数 path, content, mode(append|overwrite)", "risky": True, "fn": fs_write, "args": "path, content, mode"},
+    "fs_search": {"desc": "按正则搜目录文本，参数 root, pattern, glob", "risky": False, "fn": fs_search, "args": "root, pattern, glob"},
+    "sh_run": {"desc": "执行系统命令，参数 command, cwd, timeout", "risky": True, "fn": sh_run, "args": "command, cwd, timeout"},
+    "clip_get": {"desc": "读剪贴板", "risky": False, "fn": lambda: {"ok": True, "text": _clip_get()}, "args": ""},
+    "clip_set": {"desc": "写剪贴板，参数 text", "risky": False, "fn": lambda text="": {"ok": _clip_set(text), "text": "已写入剪贴板"}, "args": "text"},
+    "screen_read": {"desc": "截屏并 OCR 读屏上文字，参数 mode(text|image), region([x,y,w,h])", "risky": False, "fn": screen_read, "args": "mode, region"},
+    "web_get": {"desc": "抓网页正文，参数 url, max_chars", "risky": False, "fn": web_get, "args": "url, max_chars"},
+    "app_open": {"desc": "打开文件/程序/网址，参数 target", "risky": True, "fn": app_open, "args": "target"},
+    "log_tail": {"desc": "看运行日志，参数 n", "risky": False, "fn": log_tail, "args": "n"},
+    "sys_info": {"desc": "看本机与软件环境", "risky": False, "fn": sys_info, "args": ""},
+    "memory_add": {"desc": "写一条长期记忆，参数 text, tags", "risky": False, "fn": lambda text="", tags=None: {"ok": True, "text": "已记住：" + (MEM.add(text, tags, "agent") or {}).get("text", "")}, "args": "text, tags"},
+    "memory_search": {"desc": "检索长期记忆，参数 query", "risky": False, "fn": lambda query="": {"ok": True, "text": MEM.render(query, 8) or "（没有相关记忆）"}, "args": "query"},
+}
+
+
+def tool_doc():
+    return "\n".join("- %s(%s)：%s" % (n, m["args"], m["desc"]) for n, m in TOOLS.items())
+
+
+def run(name, args, allow_shell=True, allow_write=True):
+    meta = TOOLS.get(name)
+    if not meta:
+        return {"ok": False, "text": "没有这个工具：%s" % name}
+    if name == "sh_run" and not allow_shell:
+        return {"ok": False, "text": "设置里关掉了命令执行"}
+    if name == "fs_write" and not allow_write:
+        return {"ok": False, "text": "设置里关掉了文件写入"}
+    fn = meta["fn"]
+    kwargs = dict(args or {})
+    try:
+        if name in ("fs_list", "fs_read", "fs_write", "fs_search", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read"):
+            return fn(**kwargs)
+        return fn()
+    except TypeError as e:
+        return {"ok": False, "text": "参数不对（%s）：%s" % (e, json.dumps(kwargs, ensure_ascii=False)[:300])}
+    except Exception as e:
+        return {"ok": False, "text": "工具异常：" + short_err(e)}

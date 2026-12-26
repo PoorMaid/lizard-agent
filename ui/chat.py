@@ -1,0 +1,224 @@
+import os
+import time
+import tkinter as tk
+from tkinter import filedialog
+
+from . import theme
+
+
+def human_size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return "%.1f%s" % (n, unit)
+        n /= 1024.0
+
+
+class ChatView(tk.Frame):
+    def __init__(self, master, app):
+        tk.Frame.__init__(self, master, bg=theme.BG)
+        self.app = app
+        self.text = theme.text_widget(self, height=20, bg=theme.BG, wrap="word")
+        self.text.pack(fill="both", expand=True)
+        self.text.configure(state="disabled", cursor="arrow")
+        self.text.tag_configure("role_user", foreground=theme.ACCENT2, font=theme.FONTS["h2"], spacing1=theme.px(10))
+        self.text.tag_configure("role_ai", foreground=theme.ACCENT, font=theme.FONTS["h2"], spacing1=theme.px(10))
+        self.text.tag_configure("role_sys", foreground=theme.DIM, font=theme.FONTS["tiny"], spacing1=theme.px(8))
+        self.text.tag_configure("body", foreground=theme.TEXT, font=theme.FONTS["body"], lmargin1=theme.px(14), lmargin2=theme.px(14), spacing3=theme.px(6))
+        self.text.tag_configure("meta", foreground=theme.DIM, font=theme.FONTS["tiny"], lmargin1=theme.px(14))
+        self.text.tag_configure("code", foreground="#b7e4c7", background="#111a20", font=theme.FONTS["mono"], lmargin1=theme.px(22), lmargin2=theme.px(22))
+        self.text.tag_configure("err", foreground=theme.ERR, lmargin1=theme.px(14), lmargin2=theme.px(14), spacing3=theme.px(6))
+        self.text.tag_configure("warn", foreground=theme.WARN, lmargin1=theme.px(14), lmargin2=theme.px(14))
+        self.text.tag_configure("rule", foreground=theme.LINE)
+        self.buf = ""
+        self.flush_job = None
+        self.stream_start = None
+        self._welcome()
+
+    def _welcome(self):
+        self.text.configure(state="normal")
+        self.text.insert("end", "蜥蜴AI Agent", "role_ai")
+        self.text.insert("end", "\n本地桌面智能体 · 免登录 · 全后台注入 · 每一步可见\n", "body")
+        self.text.insert("end", "直接说你要做什么：读屏幕、整理文件、写代码、跑命令、查网页、记住偏好。\n", "meta")
+        self.text.insert("end", "─" * 46 + "\n", "rule")
+        self.text.configure(state="disabled")
+
+    def _at_bottom(self):
+        try:
+            return self.text.yview()[1] > 0.97
+        except Exception:
+            return True
+
+    def insert(self, text, tag="body"):
+        stick = self._at_bottom()
+        self.text.configure(state="normal")
+        self.text.insert("end", text, tag)
+        self.text.configure(state="disabled")
+        if stick:
+            self.text.see("end")
+
+    def append_user(self, text, files=None):
+        self.text.configure(state="normal")
+        self.text.insert("end", "你\n", "role_user")
+        self.text.insert("end", (text or "") + "\n", "body")
+        if files:
+            for f in files:
+                self.text.insert("end", "  附件 %s  %s\n" % (f.get("name"), f.get("size", "")), "meta")
+        self.text.insert("end", time.strftime("%H:%M") + "\n", "meta")
+        self.text.configure(state="disabled")
+        self.text.see("end")
+
+    def start_assistant(self, label="蜥蜴AI"):
+        self.text.configure(state="normal")
+        self.text.insert("end", label + "\n", "role_ai")
+        self.stream_start = self.text.index("end-1c")
+        self.buf = ""
+        self.text.configure(state="disabled")
+        self.text.see("end")
+
+    def stream_append(self, piece):
+        self.buf += piece
+        if self.flush_job is None:
+            self.flush_job = self.after(70, self._flush)
+
+    def _flush(self):
+        self.flush_job = None
+        if not self.buf:
+            return
+        data, self.buf = self.buf, ""
+        stick = self._at_bottom()
+        self.text.configure(state="normal")
+        self.text.insert("end", data, "body")
+        self.text.configure(state="disabled")
+        if stick:
+            self.text.see("end")
+
+    def flush_now(self):
+        if self.flush_job is not None:
+            try:
+                self.after_cancel(self.flush_job)
+            except Exception:
+                pass
+            self.flush_job = None
+        self._flush()
+
+    def stream_reset(self):
+        self.flush_now()
+        if not self.stream_start:
+            return
+        try:
+            self.text.configure(state="normal")
+            self.text.delete(self.stream_start, "end")
+            self.text.configure(state="disabled")
+        except Exception:
+            pass
+        self.stream_start = None
+        self.buf = ""
+
+    def end_assistant(self, meta=""):
+        self.flush_now()
+        if meta:
+            self.insert("\n" + meta + "\n", "meta")
+        self.insert("\n", "body")
+        self.stream_start = None
+
+    def append_system(self, text):
+        self.insert("· " + text + "\n", "role_sys")
+
+    def append_error(self, text):
+        self.insert("⚠ " + text + "\n", "err")
+
+    def append_meta(self, text):
+        self.insert(text + "\n", "meta")
+
+    def append_warn(self, text):
+        self.insert("· " + text + "\n", "warn")
+
+    def clear(self):
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.configure(state="disabled")
+        self.stream_start = None
+        self.buf = ""
+
+
+class Composer(tk.Frame):
+    def __init__(self, master, app):
+        tk.Frame.__init__(self, master, bg=theme.PANEL)
+        self.app = app
+        self.files = []
+        self.chips = theme.frame(self)
+        self.chips.pack(fill="x", padx=theme.px(12), pady=(theme.px(8), 0))
+        box = theme.frame(self, bg=theme.PANEL2)
+        box.pack(fill="both", expand=False, padx=theme.px(12), pady=theme.px(10))
+        self.text = theme.text_widget(box, height=3, bg=theme.PANEL2)
+        self.text.pack(side="left", fill="both", expand=True)
+        self.text.bind("<Return>", self._on_return)
+        right = theme.frame(box, bg=theme.PANEL2)
+        right.pack(side="right", fill="y", padx=(0, theme.px(8)), pady=theme.px(8))
+        self.send_btn = theme.button(right, "发送", self.send_now, kind="primary")
+        self.send_btn.pack(fill="x")
+        self.stop_btn = theme.button(right, "停止", self.stop_now, kind="danger", small=True)
+        self.stop_btn.pack(fill="x", pady=(theme.px(6), 0))
+        bar = theme.frame(self)
+        bar.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(8)))
+        theme.button(bar, "＋ 文件", self.pick_files, small=True).pack(side="left")
+        theme.button(bar, "读屏幕", self.quick_screen, small=True).pack(side="left", padx=theme.px(6))
+        theme.button(bar, "清空对话", self.clear_chat, small=True).pack(side="right")
+        theme.label(bar, "Enter 发送 · Shift+Enter 换行", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
+        self.text.focus_set()
+
+    def _on_return(self, e):
+        if e.state & 0x0001:
+            return None
+        self.send_now()
+        return "break"
+
+    def pick_files(self):
+        paths = filedialog.askopenfilenames(title="选择要交给 AI 的文件")
+        for p in paths:
+            try:
+                size = os.path.getsize(p)
+            except Exception:
+                size = 0
+            if size > 2 * 1024 * 1024:
+                self.app.toast("文件超过 2MB，只附前后片段")
+            self.files.append({"path": p, "name": os.path.basename(p), "size": human_size(size)})
+        self.render_chips()
+
+    def render_chips(self):
+        for w in self.chips.winfo_children():
+            w.destroy()
+        for i, f in enumerate(self.files):
+            chip = theme.frame(self.chips, bg=theme.CARD)
+            chip.pack(side="left", padx=(0, theme.px(6)))
+            theme.label(chip, "%s %s" % (f["name"], f["size"]), "tiny", bg=theme.CARD).pack(side="left", padx=(theme.px(8), theme.px(4)), pady=theme.px(4))
+            x = tk.Label(chip, text="×", bg=theme.CARD, fg=theme.SUB, font=theme.FONTS["tiny"], cursor="hand2")
+            x.pack(side="left", padx=(0, theme.px(6)))
+            x.bind("<Button-1>", lambda e, idx=i: self.remove_file(idx))
+
+    def remove_file(self, idx):
+        if 0 <= idx < len(self.files):
+            self.files.pop(idx)
+            self.render_chips()
+
+    def quick_screen(self):
+        self.text.insert("end", "看一下我屏幕上的内容，把文字读出来并告诉我这是什么。")
+        self.send_now()
+
+    def clear_chat(self):
+        self.app.clear_chat()
+
+    def send_now(self):
+        text = self.text.get("1.0", "end").strip()
+        if not text and not self.files:
+            return
+        self.text.delete("1.0", "end")
+        self.app.send(text, list(self.files))
+        self.files = []
+        self.render_chips()
+
+    def stop_now(self):
+        self.app.stop()
+
+    def set_busy(self, busy):
+        self.send_btn.configure(state="disabled" if busy else "normal")

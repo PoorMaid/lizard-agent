@@ -1,0 +1,164 @@
+import tkinter as tk
+
+from . import theme
+
+CHAPTERS = [
+    ("start", "1. 快速开始", """蜥蜴AI Agent 是本地桌面智能体：界面完全自绘，模型跑在后台线路里，你只面对这一个窗口。
+
+第一次用
+1) 顶栏线路默认「Pollinations 免登录」，模型 openai-fast，打开就能聊，不用注册。
+2) 下方输入框说要做什么，Enter 发送，Shift+Enter 换行。
+3) 右栏「步骤」看它每一步在想什么、调了什么工具、结果如何。
+4) 「工作流」是整轮任务的树状过程，「日志」是底层运行记录。
+
+三条常用指令
+· 看一下我屏幕上的内容，把文字读出来
+· 把桌面「临时」文件夹里的 .log 按修改时间列一下
+· 这段报错查一下原因：<粘贴报错>
+
+换线路：设置 → 引擎，可填任意 OpenAI 兼容接口（base_url + key + 模型），也可以走网页注入。"""),
+    ("tools", "2. 能力与工具", """智能体能用的动作都是工具，模型自己选，每一步在「步骤」里可见。
+
+文件
+· fs_list    列目录（含大小）
+· fs_read    分段读文件：offset 行偏移、limit 行数，长文件不会一次读爆
+· fs_write   写文件：append 追加 / overwrite 覆盖
+· fs_search  目录内按正则搜文本，glob 过滤
+
+系统
+· sh_run       执行命令（弹确认，可关）
+· app_open     打开文件/程序/网址
+· clip_get / clip_set  读写剪贴板
+· screen_read  截屏 + 系统 OCR 读屏上文字
+· sys_info     系统、屏幕、OCR 状态
+
+网络与记忆
+· web_get        抓网页正文
+· memory_add     记一条长期事实
+· memory_search  检索长期记忆
+· log_tail       读运行日志
+
+安全阀
+默认命令与写文件都要点「允许一次」。设置 → 行为里可开自动批准，风险自负。"""),
+    ("inject", "3. 网页注入怎么做", """目标：把某个网页版 AI 的对话接口接到本软件，页面本身完全不用打开。
+
+步骤
+1) 浏览器打开那个站点，按需登录，正常发一句话。
+2) F12 → Network → 只看 Fetch/XHR → 再发一句，找到返回回答的那个请求。
+3) 抄三样：
+   · Request URL → 拆成「站点 base_url」+「对话接口路径」
+   · Request Headers → Content-Type / Authorization / Cookie 等
+   · Request Payload → body 模板
+4) 设置 → 网页注入：
+   · 站点 base_url 例：https://站点域名
+   · 对话接口路径 例：/api/chat
+   · 方法 POST
+   · 流式模式：响应是 data: {...} 一行行 → sse；一次返回整段 JSON → json
+   · 流式取字路径：如 choices.0.delta.content 或 data.text
+   · 整体取字路径：如 choices.0.message.content 或 answer
+   · body 模板留空 → 自动发 {"messages":[...],"stream":true}；要还原站点格式用模板，占位：{{model}} {{prompt}} {{messages}}
+5) 保存 → 引擎选「网页注入」→「测这条线路」，能回话就通了。
+
+不想手抄
+设置 → 网页注入 → 填 base_url →「探测站点接口」，会抓首页和 JS 列出候选接口，再手工补 body。
+
+注意
+· 站点改版、Cookie 过期会让注入失效，症状一般 401/403，重抄 Cookie。
+· 有些站点要 origin/referer/x-requested-with，一并抄进 headers。
+· 探测只读公开页面，不替你登录。"""),
+    ("screen", "4. 读屏幕（OCR）", """匿名模型没有视觉能力，所以「看屏幕」是：截屏 → 系统 OCR 出文字 → 把文字交给模型。
+
+· 说「看一下我屏幕」，或点输入框旁「读屏幕」。
+· 只要局部时说明范围，例如「只看左上角那块」。
+· 结果是文字，不做图像理解；截图存临时目录，路径写在步骤详情。
+· 中文识别依赖 Windows OCR 语言包；提示不可用时先装语言包。
+· 提高准确率：字号别太小、深色背景配亮字。"""),
+    ("memory", "5. 记忆融合", """两套记忆一起用：
+· 网页端记忆：注入时站点自带的会话/记忆随请求走，不用管。
+· 本地记忆：%APPDATA%\\LizardAgent\\memory.json，跨会话、跨线路都在。
+
+本地记忆
+· 说「记住：我的项目都在 D:\\work」，会写一条事实。
+· 每次提问前按关键词 + 时间衰减挑最相关几条注入提示词。
+· 右栏「记忆」可搜索、新增、删除、导出。
+· 每轮结束自动写会话摘要（最近 3 条一起注入），所以它记得你昨天在忙什么。
+
+清空：设置 → 数据 → 清空记忆。"""),
+    ("flow", "6. 步骤、工作流与重试", """「步骤」每行一条：
+· llm        这轮开始思考（附线路/模型）
+· llm_done   这轮用时与产出摘要
+· 工具行      ✓/✗ 名称 + 观察结果（点开看全文）
+· note       上下文裁剪等系统动作
+
+「工作流」把一轮任务画成树：任务 → 每步 → 结束。
+
+失败与重试
+· 超时/5xx/空回复 → 自动退避重试（默认 2 次）。
+· 429 频繁 → 等更久再试，日志有记录。
+· 每次重试在对话区留提示，不静默失败。
+· 全失败 → 原因 + 下一步建议。
+
+长度限制
+· 单次输入默认上限 24000 字符，超了截断并提示。
+· 历史过长从最早消息开始丢，并插入「已裁剪」说明。
+· 输出长度由「最大输出 token」控制。"""),
+    ("trouble", "7. 排错", """回不出字
+· 看「日志」：401/403 是密钥或 Cookie；429 是频繁；502/503 是线路抖动，重试即可。
+· 设置 → 引擎 →「测这条线路」，能直接暴露问题。
+
+界面卡住
+· 请求都在后台线程；卡就点「停止」再发。
+
+OCR 不可用
+· 系统缺 OCR 语言包，或 winsdk 绑定缺失。装中文语言包后重启。
+
+注入不通
+· 「探测站点接口」看候选路径；对照 F12 的 Request URL 逐字核。
+· 403 多半缺 header，401 多半 Cookie 过期。
+
+配置坏了
+· 删 %APPDATA%\\LizardAgent\\config.json 回到默认（记忆不受影响）。"""),
+    ("safe", "8. 安全说明", """· 默认命令执行、写文件都要你确认，确认框显示完整参数。
+· 自动批准打开后不再询问，只建议在明确知道在干什么时开。
+· 模型可能给出错误命令；确认框是最后一道闸，看不懂就拒绝。
+· 软件不上传你的文件，只有你发出的对话内容会到所选线路。
+· 日志与记忆都在本地 %APPDATA%\\LizardAgent。"""),
+]
+
+
+class Tutorial(tk.Toplevel):
+    def __init__(self, master):
+        tk.Toplevel.__init__(self, master)
+        self.title("蜥蜴AI Agent · 教程")
+        self.configure(bg=theme.PANEL)
+        self.geometry("%dx%d" % (theme.px(920), theme.px(700)))
+        self.minsize(theme.px(720), theme.px(520))
+        self.transient(master)
+        left = theme.frame(self, bg=theme.PANEL2)
+        left.pack(side="left", fill="y")
+        self.listbox = tk.Listbox(left, bg=theme.PANEL2, fg=theme.TEXT, selectbackground="#26455c", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], width=22, activestyle="none")
+        self.listbox.pack(fill="both", expand=True, padx=theme.px(6), pady=theme.px(10))
+        for _, title, _ in CHAPTERS:
+            self.listbox.insert("end", title)
+        self.listbox.bind("<<ListboxSelect>>", self.on_pick)
+        right = theme.frame(self)
+        right.pack(side="left", fill="both", expand=True)
+        self.text = theme.text_widget(right, height=20, wrap="word")
+        self.text.pack(fill="both", expand=True, padx=theme.px(8), pady=theme.px(8))
+        self.text.tag_configure("h", foreground=theme.ACCENT, font=theme.FONTS["h1"], spacing1=theme.px(8), spacing3=theme.px(8))
+        self.text.tag_configure("body", foreground=theme.TEXT, font=theme.FONTS["body"], spacing1=theme.px(3), spacing3=theme.px(4))
+        self.listbox.selection_set(0)
+        self.show(0)
+
+    def on_pick(self, _e=None):
+        sel = self.listbox.curselection()
+        if sel:
+            self.show(sel[0])
+
+    def show(self, idx):
+        _, title, body = CHAPTERS[idx]
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("end", title + "\n", "h")
+        self.text.insert("end", body, "body")
+        self.text.configure(state="disabled")

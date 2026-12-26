@@ -1,0 +1,78 @@
+# 蜥蜴AI Agent
+
+Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
+
+## 特性
+
+- **免登录可用**：默认线路 Pollinations（`https://text.pollinations.ai/openai`，模型 `openai-fast`），开箱即聊。
+- **可插拔线路**：任意 OpenAI 兼容接口（base_url + key + 模型），或「网页注入」把某个站点自己的对话接口接进来，页面完全不用打开。
+- **全流程可见**：右栏「步骤」逐条显示模型思考、工具调用、结果、重试；「工作流」把一轮任务画成树；「日志」是底层记录。
+- **真工具**：列目录、分段读文件、写文件、正则搜目录、执行命令、读写剪贴板、截屏 + 系统 OCR 读屏、抓网页、打开程序、读日志。
+- **失败重试**：超时/5xx/空回复自动退避重试；429 等更久；全失败给原因与下一步。
+- **长度控制**：单次输入上限、历史裁剪、输出 token 上限，超限有明确提示。
+- **记忆融合**：本地 `memory.json` 存事实与会话摘要，按关键词 + 时间衰减注入提示词；网页端记忆随注入请求走。
+- **安全阀**：命令执行与写文件默认逐次确认，确认框显示完整参数；可关，也可整体自动批准。
+- **内置教程**：窗口内「教程」8 章，含网页注入的 F12 抓包步骤与排错。
+
+## 运行
+
+```
+py -m pip install -r requirements.txt
+py lizard_agent.py
+```
+
+可选：`py -m pip install winsdk` 让「读屏幕」走系统 OCR（Windows 10/11 自带 OCR 引擎）。
+
+## 打包
+
+```
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+产物：`dist\蜥蜴AI-Agent.exe`（单文件，双击即用）。
+
+## 结构
+
+```
+lizard-agent/
+├─ lizard_agent.py          入口（DPI 感知 + 启动）
+├─ core/
+│  ├─ config.py             配置 / 会话存储
+│  ├─ logs.py               环形日志 + 文件轮转
+│  ├─ memory.py             本地记忆（事实 + 摘要 + 检索）
+│  ├─ providers.py          线路：Pollinations / OpenAI 兼容 / 网页注入
+│  ├─ runner.py             重试退避 / 限速 / 长度裁剪
+│  ├─ webprobe.py           站点接口探测（DNS + 首页 + JS 候选端点）
+│  ├─ screen.py             截屏 + 系统 OCR
+│  ├─ tools.py              工具注册表与执行
+│  └─ agent.py              智能体循环（围栏 JSON 工具协议）
+└─ ui/
+   ├─ theme.py              DPI / 配色 / 字体 / 常用控件
+   ├─ app.py                主窗口、事件泵、会话
+   ├─ chat.py               对话流（流式渲染）+ 输入区
+   ├─ panels.py             步骤 / 工作流 / 日志 / 记忆
+   ├─ settings.py           引擎 / 注入 / 行为 / 数据
+   ├─ approve.py            危险动作确认框
+   └─ tutorial.py           内置教程
+```
+
+## 工具协议
+
+模型需要动手时只输出一个围栏块：
+
+````
+```lizard
+{"tool":"fs_read","args":{"path":"C:\\log.txt","offset":0,"limit":80}}
+```
+````
+
+软件解析、执行、把观察结果作为下一条消息回灌，最多走到「最大步数」。所有调用都进「步骤」面板，危险动作先弹确认。
+
+## 数据位置
+
+`%APPDATA%\LizardAgent\`
+
+- `config.json` 配置
+- `memory.json` 记忆
+- `sessions\*.jsonl` 会话
+- `logs\app.log` 日志（2MB 轮转）
