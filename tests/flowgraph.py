@@ -66,6 +66,16 @@ def test_next_edges():
     ck("flow.next_missing", err is not None, err)
 
 
+def test_when_implies_dep():
+    spec, err = flowgraph.parse({"nodes": [
+        {"id": "a", "tool": "fs_list", "args": {}},
+        {"id": "b", "tool": "fs_list", "args": {}, "when": "a.fail"},
+    ]})
+    ck("flow.when_dep", not err and spec["nodes"]["b"]["deps"] == ["a"], err or spec["nodes"]["b"]["deps"])
+    _, err = flowgraph.parse({"nodes": [{"id": "a", "tool": "fs_list", "args": {}, "when": "a.ok"}]})
+    ck("flow.when_self", err is not None, err)
+
+
 def test_cond_eval():
     got = {"a": {"status": "ok", "text": "hello world"}, "b": {"status": "fail", "text": "boom"}}
     ck("flow.cond_ok", flowgraph.evaluate("a.ok", got) is True)
@@ -170,6 +180,7 @@ def test_example():
 def main():
     test_parse_errors()
     test_next_edges()
+    test_when_implies_dep()
     test_cond_eval()
     test_run_branch(tempfile.mkdtemp())
     test_run_parallel(tempfile.mkdtemp())

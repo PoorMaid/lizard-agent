@@ -92,6 +92,10 @@ def _nodes(raw):
             for ref in re.findall(r"([A-Za-z0-9_-]{1,12})\.(?:ok|fail|done|skip|skipped|text|output)", node["when"]):
                 if ref not in plan:
                     raise SpecError("节点 %s 的 when 引用了不存在的 %s" % (nid, ref))
+                if ref == nid:
+                    raise SpecError("节点 %s 的 when 不能判断自己" % nid)
+                if ref not in node["deps"]:
+                    node["deps"].append(ref)
     _acyclic(plan)
     return plan
 
