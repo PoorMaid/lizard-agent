@@ -22,7 +22,7 @@ jobs:
       - name: deps
         run: |
           python -m pip install --upgrade pip
-          python -m pip install requests pillow pyinstaller winsdk edge-tts miniaudio sherpa-onnx numpy python-docx pypdf
+          python -m pip install requests pillow pyinstaller winsdk edge-tts miniaudio cffi sherpa-onnx numpy python-docx pypdf
 
       - name: selftest
         env:
@@ -41,13 +41,15 @@ jobs:
 
       - name: build
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui --collect-submodules winsdk --collect-submodules PIL --collect-all winsdk --collect-all miniaudio --collect-all sherpa_onnx --hidden-import PIL.ImageGrab --hidden-import edge_tts --hidden-import numpy --hidden-import sherpa_onnx --hidden-import docx --hidden-import pypdf --collect-submodules docx lizard_agent.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui --collect-submodules winsdk --collect-submodules PIL --collect-all winsdk --collect-all miniaudio --collect-all cffi --collect-all sherpa_onnx --hidden-import PIL.ImageGrab --hidden-import edge_tts --hidden-import numpy --hidden-import sherpa_onnx --hidden-import docx --hidden-import pypdf --hidden-import _cffi_backend --collect-submodules docx lizard_agent.py
 
       - name: smoke
         env:
           PYTHONIOENCODING: utf-8
         run: |
           python -c "import sys; sys.path.insert(0,'.'); from core import providers, tools, memory, tasks, errors, prompts; print('import ok', len(tools.TOOLS), providers.build({'provider':'pollinations','model':'openai-fast'}).kind)"
+          & .\dist\LizardAgent.exe --selftest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -64,9 +66,16 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版
+            蜥蜴AI Agent · Windows 单文件版 v1.14.1
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。
+
+            本版更新：
+            - 修复打包后启动崩溃：补齐 miniaudio 依赖的 cffi / _cffi_backend
+            - 增加 exe 打包自检入口，构建阶段直接验证打包完整性
+            - 文件检查点差异预览、单文件/多文件回滚、512MB 总容量上限
+            - 会话搜索支持正文摘要，AI 可直接调用 session_search
+            - 音频依赖缺失时不再拖垮整个程序，会给出明确提示
 
             - 双击运行，无安装
             - 首次启动自检线路与系统 OCR

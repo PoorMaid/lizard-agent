@@ -6,7 +6,12 @@ import sys
 import threading
 import time
 
-import miniaudio
+try:
+    import miniaudio
+    MINI_ERR = ""
+except Exception as e:
+    miniaudio = None
+    MINI_ERR = str(e)[:160]
 
 from .config import ROOT
 from .logs import LOG
@@ -89,6 +94,8 @@ class Player(object):
             self.dev = None
 
     def play(self, path, volume=1.0):
+        if miniaudio is None:
+            raise RuntimeError("音频播放组件没装好：%s" % (MINI_ERR or "miniaudio 不可用"))
         dec = miniaudio.decode_file(path, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         pcm = dec.samples.tobytes()
         total = len(pcm)
