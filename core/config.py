@@ -38,6 +38,8 @@ DEFAULTS = {
             "pollinations": {"on": True, "model": "openai-fast"},
         },
     },
+    "voice": {"tts": "edge", "name": "zh-CN-XiaoxiaoNeural", "rate": 0, "auto_read": False},
+    "asr": {"rms": 300, "window": 2.5},
     "custom": {"base_url": "", "key": "", "model": ""},
     "inject": {
         "name": "自定义网页注入",

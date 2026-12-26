@@ -239,6 +239,10 @@ class Composer(tk.Frame):
         self.retry_btn.configure(state="disabled")
         self.mode_btn = theme.button(bar, self._mode_text(), self.toggle_mode, small=True)
         self.mode_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.mic_btn = theme.button(bar, "🎤 语音", self.mic_now, small=True)
+        self.mic_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.read_btn = theme.button(bar, self._read_text(), self.read_now, small=True)
+        self.read_btn.pack(side="left", padx=(theme.px(6), 0))
         theme.button(bar, "清空对话", self.clear_chat, small=True).pack(side="right")
         theme.label(bar, "Enter 发送 · Shift+Enter 换行", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
         self.text.focus_set()
@@ -295,6 +299,33 @@ class Composer(tk.Frame):
 
     def stop_now(self):
         self.app.stop()
+
+
+    def mic_now(self):
+        self.app.mic_toggle()
+
+    def set_mic(self, on):
+        self.mic_btn.configure(text="🎤 停止录音" if on else "🎤 语音")
+
+    def append_voice(self, text):
+        cur = self.text.get("1.0", "end").strip()
+        sep = "" if not cur else (" " if not cur.endswith(("。", "，", "！", "？")) else "")
+        self.text.insert("end", sep + text)
+        self.text.see("end")
+
+    def _read_text(self):
+        vc = self.app.cfg.get("voice") or {}
+        return "🔊 自动朗读：开" if vc.get("auto_read") else "🔊 朗读上条"
+
+    def set_auto_read(self, on):
+        self.read_btn.configure(text="🔊 自动朗读：开" if on else "🔊 朗读上条")
+
+    def read_now(self):
+        vc = self.app.cfg.get("voice") or {}
+        if vc.get("auto_read"):
+            self.app.toggle_auto_read()
+        else:
+            self.app.read_last()
 
     def _mode_text(self):
         return "编队：开" if (self.app.cfg.get("mode") or "solo").lower() == "fleet" else "编队：关"

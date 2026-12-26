@@ -9,6 +9,8 @@ from core.agent import Agent, IO
 from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
+from core import asr
+from core import voice as voicelib
 from core.memory import MEM
 from core.runner import Runner
 from . import theme
@@ -17,6 +19,7 @@ from .chat import ChatView, Composer
 from .fleet import FleetPanel
 from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
 from .settings import Settings
+from .voice import VoicePanel
 from .tutorial import Tutorial
 
 PROVIDER_LABEL = {"pollinations": "Pollinations 免登录", "custom": "OpenAI 兼容", "inject": "网页注入"}
@@ -26,6 +29,7 @@ class App(tk.Tk):
     def __init__(self):
         tk.Tk.__init__(self)
         self.cfg = Store()
+        self.voice = voicelib.bind(self.cfg)
         self.sessions = Sessions()
         theme.init_scale(self)
         style_ttk(self)
@@ -103,9 +107,11 @@ class App(tk.Tk):
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
         self.fleet_panel = FleetPanel(self.nb, self)
+        self.voice_panel = VoicePanel(self.nb, self)
         self.nb.add(self.steps, text="步骤")
         self.nb.add(self.work, text="工作流")
         self.nb.add(self.fleet_panel, text="编队")
+        self.nb.add(self.voice_panel, text="语音")
         self.nb.add(self.logs, text="日志")
         self.nb.add(self.mem, text="记忆")
 
@@ -335,6 +341,102 @@ class App(tk.Tk):
         self.chat.append_system("重试上一条请求")
         self.send(req.get("text") or "", req.get("files") or [])
 
+
+    def mic_toggle(self):
+        if getattr(self, "mic_on", False):
+            self.mic_stop_now()
+        else:
+            self.mic_start()
+
+    def mic_start(self):
+        if self.busy:
+            self.toast("等当前任务跑完再开麦")
+            return
+        from core import asr as asrmod
+        rec = asrmod.Recorder()
+        if not rec.start():
+            self.toast("开麦失败：%s" % (rec.err or "没有输入设备"))
+            self.voice_panel.say("开麦失败：%s" % (rec.err or "没有输入设备"))
+            return
+        self.rec = rec
+        self.mic_on = True
+        self.mic_done = 0
+        self.mic_recognizer = asrmod.shared()
+        try:
+            self.mic_win = float((self.cfg.get("asr") or {}).get("window") or 2.5)
+        except Exception:
+            self.mic_win = 2.5
+        self.composer.set_mic(True)
+        self.toast("录音中，再点一次结束")
+        self.after(700, self.mic_tick)
+
+    def mic_tick(self):
+        if not getattr(self, "mic_on", False):
+            return
+        from core import asr as asrmod
+        pcm = self.rec.snapshot()
+        need = int(16000 * 2 * self.mic_win)
+        if len(pcm) - self.mic_done >= need:
+            seg = pcm[self.mic_done:]
+            self.mic_done = len(pcm)
+            th = 300
+            try:
+                th = int(float((self.cfg.get("asr") or {}).get("rms") or 300))
+            except Exception:
+                th = 300
+            if asrmod.rms(seg) >= th:
+                def work(seg=seg):
+                    txt = self.mic_recognizer.transcribe(seg)
+                    if txt:
+                        self.q.put(("mic_text", txt))
+                threading.Thread(target=work, daemon=True).start()
+        self.after(600, self.mic_tick)
+
+    def mic_stop_now(self):
+        if not getattr(self, "mic_on", False):
+            return
+        self.mic_on = False
+        try:
+            pcm = self.rec.snapshot()
+            rest = pcm[self.mic_done:]
+            self.rec.stop()
+        except Exception:
+            rest = b""
+            try:
+                self.rec.stop()
+            except Exception:
+                pass
+        self.composer.set_mic(False)
+        if rest and len(rest) > 16000:
+            def work():
+                txt = self.mic_recognizer.transcribe(rest)
+                if txt:
+                    self.q.put(("mic_text", txt))
+                self.q.put(("mic_state", "已停止"))
+            threading.Thread(target=work, daemon=True).start()
+        else:
+            self.q.put(("mic_state", "已停止"))
+
+    def read_last(self):
+        text = getattr(self, "last_answer", "")
+        if not text:
+            self.toast("还没有可朗读的回答")
+            return
+        self.voice.speak(text, on_done=lambda r: self.q.put(("voice_msg", r)))
+        self.toast("开始朗读")
+
+    def toggle_auto_read(self):
+        vc = dict(self.cfg.get("voice") or {})
+        vc["auto_read"] = not bool(vc.get("auto_read"))
+        self.cfg.set("voice", vc)
+        self.cfg.save()
+        self.composer.set_auto_read(vc["auto_read"])
+        self.toast("自动朗读已%s" % ("开" if vc["auto_read"] else "关"))
+        try:
+            self.voice_panel.auto_v.set(vc["auto_read"])
+        except Exception:
+            pass
+
     def pump(self):
         try:
             for _ in range(80):
@@ -367,6 +469,7 @@ class App(tk.Tk):
         elif kind == "tool_result":
             pass
         elif kind == "final":
+            self.last_answer = payload
             self.chat.render_formatted(payload)
             self.chat.end_assistant()
             self.sessions.append(self.session_id, {"role": "assistant", "text": payload, "ts": int(time.time())})
@@ -386,6 +489,20 @@ class App(tk.Tk):
                 self.work.end_turn(True)
                 self.chat.append_meta("编队完成 · %d 次调用 · 失败 %d · 平均 %.1fs" % (u.get("calls", 0), u.get("fails", 0), avg))
             self.refresh_memory()
+        elif kind == "voice_msg":
+            self.voice_panel.on_speak(payload)
+        elif kind == "voice_gen":
+            self.voice_panel.on_gen(payload)
+        elif kind == "asr_prog":
+            self.voice_panel.on_prog(payload)
+        elif kind == "asr_done":
+            self.voice_panel.on_done(payload)
+        elif kind == "mic_test":
+            self.voice_panel.on_mic_test(payload)
+        elif kind == "mic_text":
+            self.composer.append_voice(payload)
+        elif kind == "mic_state":
+            self.toast(payload)
         elif kind == "fleet":
             self.fleet_panel.on_event(payload)
         elif kind == "fleet_ping":

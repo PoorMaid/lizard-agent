@@ -217,6 +217,76 @@ def sys_info():
     return {"ok": True, "text": json.dumps(info, ensure_ascii=False, indent=2)}
 
 
+def voice_say(text="", voice=None, rate=None):
+    from . import voice as _v
+    svc = _v.service()
+    try:
+        r = svc.synth(text, voice=voice, rate=rate)
+    except Exception as e:
+        return {"ok": False, "text": "合成失败：" + str(e)[:200]}
+    play_note = "已播放"
+    try:
+        if not svc.player.play(r["path"]):
+            play_note = "播放被中断"
+    except Exception as e:
+        play_note = "音频已生成但放不出来（%s），文件在下面" % str(e)[:80]
+    return {"ok": True, "text": "%s（%s，%d 字）\n%s" % (play_note, r["engine"], r["chars"], r["path"]), "path": r["path"]}
+
+
+def voice_gen(text="", voice=None, rate=None, name=""):
+    from . import voice as _v
+    svc = _v.service()
+    import time as _t
+    fn = (name or "voice-%s.mp3" % _t.strftime("%Y%m%d-%H%M%S"))
+    if not fn.lower().endswith((".mp3", ".wav")):
+        fn += ".mp3"
+    path = os.path.join(_v.AUDIO_DIR, fn)
+    try:
+        r = svc.save(text, path, voice=voice, rate=rate)
+    except Exception as e:
+        return {"ok": False, "text": "生成失败：" + str(e)[:200]}
+    return {"ok": True, "text": "音频已生成：%s（%d 字，%s）" % (r["path"], r["chars"], r["engine"]), "path": r["path"]}
+
+
+def asr_file(path=""):
+    from . import asr
+    if not path or not os.path.exists(path):
+        return {"ok": False, "text": "文件不存在：" + str(path)}
+    r = asr.transcribe_file(path)
+    return {"ok": r.get("ok", False), "text": r.get("text") or ""}
+
+
+IMG_DIR = os.path.join(ROOT, "images")
+
+
+def img_gen(prompt="", width=1024, height=1024, name=""):
+    from urllib.parse import quote
+    import random
+    p = (prompt or "").strip()
+    if not p:
+        return {"ok": False, "text": "prompt 为空"}
+    try:
+        width = max(256, min(1536, int(width or 1024)))
+        height = max(256, min(1536, int(height or 1024)))
+    except Exception:
+        width = height = 1024
+    os.makedirs(IMG_DIR, exist_ok=True)
+    fn = name or ("img-%s-%d.png" % (__import__("time").strftime("%Y%m%d-%H%M%S"), random.randint(100, 999)))
+    if "." not in fn:
+        fn += ".png"
+    out = os.path.join(IMG_DIR, fn)
+    url = "https://image.pollinations.ai/prompt/%s?width=%d&height=%d&nologo=true&seed=%d" % (quote(p), width, height, random.randint(1, 999999))
+    try:
+        r = requests.get(url, headers={"User-Agent": UA}, timeout=(15, 180))
+    except Exception as e:
+        return {"ok": False, "text": "出图失败：" + short_err(e)}
+    if r.status_code != 200 or not r.content or len(r.content) < 2000:
+        return {"ok": False, "text": "出图失败：HTTP %s，返回 %s 字节" % (r.status_code, len(r.content or b""))}
+    with open(out, "wb") as f:
+        f.write(r.content)
+    return {"ok": True, "text": "图片已生成：%s（%dx%d，%.0f KB）" % (out, width, height, len(r.content) / 1024.0), "path": out}
+
+
 TOOLS = {
     "fs_list": {"desc": "列出目录内容，参数 path", "risky": False, "fn": fs_list, "args": "path"},
     "fs_read": {"desc": "分段读文件，参数 path, offset(0开始), limit(行数)", "risky": False, "fn": fs_read, "args": "path, offset, limit"},
@@ -232,6 +302,10 @@ TOOLS = {
     "sys_info": {"desc": "看本机与软件环境", "risky": False, "fn": sys_info, "args": ""},
     "memory_add": {"desc": "写一条长期记忆，参数 text, tags", "risky": False, "fn": lambda text="", tags=None: {"ok": True, "text": "已记住：" + (MEM.add(text, tags, "agent") or {}).get("text", "")}, "args": "text, tags"},
     "memory_search": {"desc": "检索长期记忆，参数 query", "risky": False, "fn": lambda query="": {"ok": True, "text": MEM.render(query, 8) or "（没有相关记忆）"}, "args": "query"},
+    "voice_say": {"desc": "把文字念出来（本地扬声器），参数 text, voice, rate", "risky": False, "fn": voice_say, "args": "text, voice, rate"},
+    "voice_gen": {"desc": "生成语音音频文件 mp3，参数 text, voice, rate, name", "risky": False, "fn": voice_gen, "args": "text, voice, rate, name"},
+    "img_gen": {"desc": "按文字描述生成图片并保存，参数 prompt, width, height, name", "risky": False, "fn": img_gen, "args": "prompt, width, height, name"},
+    "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
 }
 
 
@@ -250,7 +324,7 @@ def run(name, args, allow_shell=True, allow_write=True):
     fn = meta["fn"]
     kwargs = dict(args or {})
     try:
-        if name in ("fs_list", "fs_read", "fs_write", "fs_search", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_search", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen"):
             return fn(**kwargs)
         return fn()
     except TypeError as e:
