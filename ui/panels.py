@@ -11,7 +11,7 @@ def style_ttk(root):
     except Exception:
         pass
     st.configure("TNotebook", background=theme.PANEL, borderwidth=0)
-    st.configure("TNotebook.Tab", background=theme.PANEL2, foreground=theme.SUB, padding=(theme.px(12), theme.px(6)), font=theme.FONTS["small"])
+    st.configure("TNotebook.Tab", background=theme.PANEL2, foreground=theme.SUB, padding=(theme.px(7), theme.px(5)), font=theme.FONTS["small"])
     st.map("TNotebook.Tab", background=[("selected", theme.CARD)], foreground=[("selected", theme.ACCENT)])
     st.configure("TCombobox", fieldbackground=theme.PANEL2, background=theme.PANEL2, foreground=theme.TEXT, arrowcolor=theme.SUB)
     st.configure("TScrollbar", background=theme.PANEL2, troughcolor=theme.PANEL, borderwidth=0)

@@ -10,6 +10,8 @@ from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
 from core import asr, commands, context
+from core import schedule as schedlib
+from core import update as updatelib
 from core import tools as toolmod
 from core import undo as undolib
 from core import voice as voicelib
@@ -23,6 +25,8 @@ from .ask import AskDialog
 from .chat import ChatView, Composer
 from .fleet import FleetPanel
 from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
+from .sched import SchedPanel
+from .ext import ExtPanel
 from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
@@ -65,7 +69,19 @@ class App(tk.Tk):
         self.sess_query = ""
         self.history = []
         self.toast_job = None
+        self.hotkey = None
+        self.hotkey_ok = False
+        self.hotkey_err = ""
+        self.sched_store = schedlib.Schedule()
+        self.sched_lock = threading.Lock()
+        self.scheduler = schedlib.Scheduler(self.sched_store, self.run_scheduled, on_event=lambda ev: self.q.put(("sched_ev", ev)), enabled=lambda: bool((self.cfg.get("schedule") or {}).get("enabled", True)))
         self.build()
+        self.scheduler.start()
+        self.apply_hotkey()
+        try:
+            self.ext_panel.refresh_hotkey()
+        except Exception:
+            pass
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(60, self.pump)
         LOG.info("app", "启动完成 线路=%s 模型=%s 缩放=%.2f" % (self.cfg.get("provider"), self.cfg.get("model"), theme.SCALE))
@@ -73,6 +89,7 @@ class App(tk.Tk):
             LOG.warn("config", "；".join(self.cfg_issues))
             self.chat.append_system("配置已自动修正：" + "；".join(self.cfg_issues[:3]))
         self.check_engine()
+        self.maybe_auto_update()
 
     def build(self):
         head = theme.frame(self, bg=theme.PANEL)
@@ -126,13 +143,15 @@ class App(tk.Tk):
         self.composer = Composer(center, self)
         self.composer.pack(fill="x")
 
-        rightbox = theme.frame(body, bg=theme.PANEL, width=theme.px(380))
+        rightbox = theme.frame(body, bg=theme.PANEL, width=theme.px(430))
         rightbox.pack(side="right", fill="y")
         rightbox.pack_propagate(False)
         self.nb = ttk.Notebook(rightbox)
         self.nb.pack(fill="both", expand=True, padx=theme.px(4), pady=theme.px(6))
         self.steps = StepsPanel(self.nb, self)
         self.plan_panel = PlanPanel(self.nb, self)
+        self.sched_panel = SchedPanel(self.nb, self)
+        self.ext_panel = ExtPanel(self.nb, self)
         self.work = WorkPanel(self.nb, self)
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
@@ -140,9 +159,11 @@ class App(tk.Tk):
         self.voice_panel = VoicePanel(self.nb, self)
         self.nb.add(self.steps, text="步骤")
         self.nb.add(self.plan_panel, text="计划")
+        self.nb.add(self.sched_panel, text="定时")
         self.nb.add(self.work, text="工作流")
         self.nb.add(self.fleet_panel, text="编队")
         self.nb.add(self.voice_panel, text="语音")
+        self.nb.add(self.ext_panel, text="扩展")
         self.nb.add(self.logs, text="日志")
         self.nb.add(self.mem, text="记忆")
 
@@ -479,6 +500,12 @@ class App(tk.Tk):
             self.mcp_command(arg)
         elif name == "cmd":
             self.recipe_command(arg)
+        elif name == "task":
+            self.task_command(arg)
+        elif name == "plugin":
+            self.plugin_command(arg)
+        elif name == "update":
+            self.check_update()
         elif name == "about":
             try:
                 from lizard_agent import VERSION
@@ -816,6 +843,52 @@ class App(tk.Tk):
                     self.chat.append_warn("已拒绝 %s" % name)
 
             ApproveDialog(self, name, args, done)
+        elif kind == "sched_done":
+            self.sched_panel.refresh()
+            self.refresh_sessions()
+            self.update_status()
+            tag = "✓" if payload.get("ok") else "✗"
+            head = (payload.get("text") or payload.get("err") or "").strip().splitlines()
+            first = head[0][:90] if head else ""
+            self.chat.append_system("⏰ 定时任务「%s」跑完 %s %s\n结果会话：%s（左侧搜这个名字可看全文）" % (payload.get("title"), tag, first, payload.get("sid")))
+            self.toast("定时任务完成：%s" % (payload.get("title") or ""))
+        elif kind == "sched_ev":
+            typ = payload.get("type")
+            if typ == "due":
+                LOG.info("schedule", "到点开跑：%s" % payload.get("title"))
+            elif typ == "done":
+                LOG.info("schedule", "跑完：%s %s" % ("ok" if payload.get("ok") else "fail", (payload.get("note") or "")[:120]))
+            elif typ == "defer":
+                self.toast("定时任务顺延：当前有任务在跑")
+        elif kind == "update_checked":
+            res = payload.get("res") or {}
+            self.ext_panel.set_update(res)
+            u = self.cfg.get_dict("update")
+            u["last_check"] = int(time.time())
+            self.cfg.save()
+            if res.get("ok") and res.get("newer"):
+                self.chat.append_system("发现新版本 v%s（当前 v%s），在「扩展」页可以下载更新。" % (res.get("latest"), res.get("current")))
+                self.toast("有新版本 v%s" % res.get("latest"))
+            elif res.get("ok"):
+                if not payload.get("silent"):
+                    self.toast("已是最新版本 v%s" % res.get("latest"))
+            else:
+                self.toast(res.get("text") or "检查更新失败")
+        elif kind == "update_prog":
+            got, total = payload
+            self.ext_panel.progress(got, total)
+        elif kind == "update_ready":
+            res = payload or {}
+            if not res.get("ok"):
+                self.ext_panel.state.configure(text="下载失败", fg=theme.ERR)
+                self.chat.append_error(res.get("text") or "下载失败")
+                self.toast("下载失败")
+                return
+            self.ext_panel.set_notes("已下载：%s\n%.1f MB\nSHA256：%s" % (res.get("path"), res.get("size", 0) / 1048576.0, res.get("sha256")))
+            self.chat.append_system("新版本已下载：%s" % res.get("path"))
+            self.apply_update(res.get("path"))
+        elif kind == "hotkey":
+            self.on_hotkey()
         elif kind == "task_ev":
             self.on_task_ev(payload)
         elif kind == "end":
@@ -916,6 +989,244 @@ class App(tk.Tk):
         lines.append("用法：/mcp add 名称 命令 参数…　/mcp test 名称　/mcp del 名称")
         self.chat.append_system("\n".join(lines))
 
+
+    def run_scheduled(self, item, manual=False):
+        if self.busy:
+            return False
+        if not self.sched_lock.acquire(False):
+            return False
+        try:
+            return self._run_scheduled_locked(item, manual)
+        except Exception as e:
+            LOG.err("schedule", "定时轮次异常：%s" % e)
+            return {"ok": False, "note": str(e)[:200]}
+        finally:
+            self.sched_lock.release()
+
+    def _run_scheduled_locked(self, item, manual=False):
+        sid = item.get("session") or ("定时-" + time.strftime("%Y%m%d-%H%M%S"))
+        if not item.get("session"):
+            try:
+                self.sched_store.update(item["id"], session=sid)
+                item = dict(item)
+                item["session"] = sid
+            except Exception:
+                pass
+        history = []
+        for r in self.sessions.load(sid)[-40:]:
+            if r.get("role") in ("user", "assistant") and (r.get("text") or "").strip():
+                history.append({"role": r["role"], "content": r["text"]})
+        self.sessions.append(sid, {"role": "user", "text": item.get("prompt") or "", "ts": int(time.time()), "scheduled": True})
+        box = {"text": "", "err": ""}
+        io = IO()
+        io.on_final = lambda t: box.__setitem__("text", t)
+        io.on_error = lambda t: box.__setitem__("err", t)
+        agent = Agent(self.cfg, history=history, io=io, runner=Runner(self.cfg), session_id=sid)
+        try:
+            agent.run_turn(item.get("prompt") or "", [])
+        except Exception as e:
+            box["err"] = str(e)
+        text = (box.get("text") or "").strip()
+        if text:
+            self.sessions.append(sid, {"role": "assistant", "text": text, "ts": int(time.time())})
+        ok = bool(text) and not box.get("err")
+        self.q.put(("sched_done", {"id": item["id"], "title": item.get("title"), "ok": ok, "text": text, "err": box.get("err") or "", "sid": sid, "manual": manual}))
+        note = (text.splitlines()[0][:150] if text else (box.get("err") or "没有产出"))[:200]
+        return {"ok": ok, "note": note}
+
+    def task_command(self, arg):
+        parts = (arg or "").split(None, 2)
+        sub = parts[0].lower() if parts else ""
+        if sub in ("add", "加", "new"):
+            body = (arg or "")[len(parts[0]):].strip()
+            if "|" not in body:
+                self.chat.append_system("写法：/task add 每天 09:30 | 汇总今天的待办\n时间写法：每30分钟 / 每天 09:30 / 工作日 09:30 / 每周一 09:30 / 2026-12-27 10:00")
+                return
+            when, prompt = [x.strip() for x in body.split("|", 1)]
+            item, msg = self.sched_store.add("", when, prompt)
+            if msg:
+                self.chat.append_system("没加上：" + msg)
+                return
+            self.chat.append_system("已加定时任务 #%s：%s，下次 %s" % (item["id"], schedlib.describe(item["spec"]), schedlib.fmt_ts(item["next_run"])))
+            self.sched_panel.refresh()
+            return
+        if sub in ("del", "rm", "删") and len(parts) >= 2:
+            ok = self.sched_store.remove(parts[1].lstrip("#"))
+            self.chat.append_system("已删除" if ok else "没有这个任务")
+            self.sched_panel.refresh()
+            return
+        if sub in ("run", "跑") and len(parts) >= 2:
+            it = self.sched_store.get(parts[1].lstrip("#"))
+            if not it:
+                self.chat.append_system("没有这个任务")
+                return
+            if self.busy:
+                self.chat.append_system("当前对话在跑，等它完再手动跑定时任务")
+                return
+
+            def work(cancel):
+                self.run_scheduled(it, manual=True)
+
+            self.tasks.spawn("sched_manual", work, exclusive=True)
+            self.chat.append_system("已在后台开跑：%s" % it["title"])
+            return
+        if sub in ("on", "off") and len(parts) >= 2:
+            it, msg = self.sched_store.set_enabled(parts[1].lstrip("#"), sub == "on")
+            self.chat.append_system(msg or ("已%s" % ("启用" if sub == "on" else "停用")))
+            self.sched_panel.refresh()
+            return
+        rows = self.sched_store.all()
+        if not rows:
+            self.chat.append_system("还没有定时任务。\n用法：/task add 每天 09:30 汇总今天要做的事\n　　/task run 任务id　/task del 任务id　/task on|off 任务id")
+            return
+        lines = ["定时任务 %d 个：" % len(rows)]
+        for it in rows:
+            lines.append("- #%s［%s］%s｜%s｜下次 %s" % (it["id"], "开" if it.get("enabled", True) else "停", it["title"], schedlib.describe(it.get("spec") or {}), schedlib.fmt_ts(it.get("next_run")) if it.get("enabled", True) else "停用"))
+        lines.append("\n用法：/task add 时间 提示词　/task run id　/task del id　/task on|off id")
+        self.chat.append_system("\n".join(lines))
+
+    def plugin_command(self, arg):
+        from core import plugins
+        sub = (arg or "").strip().lower()
+        if sub in ("reload", "重载"):
+            res = plugins.reload(self.cfg)
+            self.ext_panel.refresh_plugins()
+            self.chat.append_system(res.get("text") or "已重载")
+            return
+        if sub in ("dir", "目录"):
+            path = plugins.dir_path(self.cfg)
+            toolmod.run("app_open", {"target": path})
+            self.chat.append_system("插件目录：%s" % path)
+            return
+        if sub in ("example", "示例"):
+            path, made = plugins.install_example(self.cfg)
+            self.ext_panel.refresh_plugins()
+            self.chat.append_system(("已写入示例：%s" % path) if made else ("示例已存在：%s" % path))
+            return
+        self.chat.append_system(plugins.listing(self.cfg) + "\n\n用法：/plugin reload 重载　/plugin dir 打开目录　/plugin example 生成示例")
+
+    def maybe_auto_update(self):
+        u = self.cfg.get_dict("update")
+        if not u.get("auto_check", True):
+            return
+        try:
+            last = float(u.get("last_check") or 0)
+        except Exception:
+            last = 0
+        if time.time() - last < 86400:
+            return
+        self.after(2500, lambda: self.check_update(silent=True))
+
+    def check_update(self, silent=False):
+        if self.tasks.alive("update_check"):
+            return
+
+        def work(cancel):
+            try:
+                from lizard_agent import VERSION
+            except Exception:
+                VERSION = "?"
+            res = updatelib.check(VERSION, self.cfg)
+            self.q.put(("update_checked", {"res": res, "silent": silent}))
+
+        self.toast("正在检查更新…")
+        self.tasks.spawn("update_check", work, exclusive=True)
+
+    def download_update(self, asset):
+        if self.tasks.alive("update_download"):
+            self.toast("已经在下了")
+            return
+        dest = os.path.join(updatelib.update_dir(), asset.get("name") or "update.bin")
+
+        def work(cancel):
+            res = updatelib.download(asset.get("url") or "", dest, on_progress=lambda g, t: self.q.put(("update_prog", (g, t))), cancel=cancel, cfg=self.cfg, expect_size=asset.get("size") or 0)
+            self.q.put(("update_ready", res))
+
+        self.tasks.spawn("update_download", work, exclusive=True)
+
+    def apply_update(self, path):
+        target = path
+        if str(path).lower().endswith(".zip"):
+            import zipfile
+            outdir = os.path.join(updatelib.update_dir(), "unpack")
+            try:
+                with zipfile.ZipFile(path) as z:
+                    z.extractall(outdir)
+            except Exception as e:
+                self.chat.append_error("解压失败：%s" % e)
+                return
+            found = ""
+            for root, _dirs, files in os.walk(outdir):
+                for f in files:
+                    if f.lower().endswith(".exe"):
+                        found = os.path.join(root, f)
+                        break
+                if found:
+                    break
+            if not found:
+                self.chat.append_error("包里没有 exe，可能下错了资产")
+                return
+            target = found
+        res = updatelib.apply(target)
+        if not res.get("ok"):
+            self.chat.append_system(res.get("text") or "更新没做成")
+            self.toast("更新没做成")
+            return
+        if not messagebox.askyesno("更新", "新版本已就绪，现在重启换成新版？\n（会关掉当前窗口，几秒后自动打开）"):
+            self.chat.append_system("更新脚本已生成：%s\n下次退出后运行它会换上新版。" % res.get("bat"))
+            return
+        if updatelib.launch(res.get("bat")):
+            self.on_close()
+        else:
+            self.chat.append_error("启动更新脚本失败：%s" % res.get("bat"))
+
+    def apply_hotkey(self):
+        try:
+            from core import hotkey as hk
+            conf = self.cfg.get_dict("hotkey")
+            if self.hotkey is not None:
+                try:
+                    self.hotkey.stop()
+                except Exception:
+                    pass
+            self.hotkey = None
+            self.hotkey_ok = False
+            self.hotkey_err = ""
+            if not conf.get("enabled", True):
+                self.hotkey_err = "已在设置里关掉"
+                return False, self.hotkey_err
+            h = hk.Hotkey(conf.get("key") or "ctrl+alt+l", lambda: self.q.put(("hotkey", None)))
+            ok, err = h.start()
+            self.hotkey = h
+            self.hotkey_ok = ok
+            self.hotkey_err = err
+            if ok:
+                LOG.info("ui", "全局热键已生效：%s" % hk.label(conf.get("key")))
+            else:
+                LOG.warn("ui", "全局热键没生效：%s" % err)
+            return ok, err
+        except Exception as e:
+            self.hotkey_ok = False
+            self.hotkey_err = str(e)
+            return False, str(e)
+
+    def on_hotkey(self):
+        try:
+            if self.state() in ("withdrawn", "iconic"):
+                self.deiconify()
+                self.lift()
+                self.focus_force()
+                self.toast("已唤回窗口")
+                return
+            if self.hotkey_ok:
+                self.withdraw()
+                return
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+        except Exception:
+            pass
+
     def on_close(self):
         try:
             self.cfg.set("window", "%dx%d" % (int(self.winfo_width() / theme.PXF), int(self.winfo_height() / theme.PXF)))
@@ -926,6 +1237,15 @@ class App(tk.Tk):
             self.agent.stop()
         if getattr(self, "fleet", None):
             self.fleet.stop()
+        try:
+            self.scheduler.stop(1.0)
+        except Exception:
+            pass
+        try:
+            if self.hotkey is not None:
+                self.hotkey.stop()
+        except Exception:
+            pass
         self.tasks.cancel_all()
         self.tasks.join_all(1.5)
         try:

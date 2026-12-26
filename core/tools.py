@@ -654,6 +654,58 @@ def delegate(task, engine="", cfg=None):
     return {"ok": bool(res.get("ok")), "text": res.get("text") or ""}
 
 
+
+def schedule_add(title="", when="", prompt="", mode="solo", cfg=None):
+    from . import schedule as sched
+    item, err = sched.Schedule().add(title, when, prompt, mode)
+    if err:
+        return {"ok": False, "text": "没加上：" + err}
+    return {"ok": True, "text": "已加定时任务 #%s「%s」：%s，下次 %s。到点会在后台自己跑一轮，结果存进单独会话，在「定时」页能看。" % (item["id"], item["title"], sched.describe(item["spec"]), sched.fmt_ts(item["next_run"]))}
+
+
+def schedule_list(cfg=None):
+    from . import schedule as sched
+    items = sched.Schedule().all()
+    if not items:
+        return {"ok": True, "text": "还没有定时任务。加一个：schedule_add(title=\"早报\", when=\"每天 09:00\", prompt=\"查今天要处理的事并汇总\")"}
+    lines = []
+    for it in items:
+        state = "开" if it.get("enabled", True) else "停"
+        lines.append("- #%s［%s］%s｜%s｜下次 %s｜跑过 %d 次%s" % (it["id"], state, it["title"], sched.describe(it.get("spec") or {}), sched.fmt_ts(it.get("next_run")), int(it.get("runs") or 0), ("｜" + it["last_note"]) if it.get("last_note") else ""))
+    return {"ok": True, "text": "定时任务 %d 个：\n%s" % (len(items), "\n".join(lines))}
+
+
+def schedule_del(id="", cfg=None):
+    from . import schedule as sched
+    ident = str(id or "").strip().lstrip("#")
+    if not ident:
+        return {"ok": False, "text": "要删哪个？传 id（schedule_list 能看到）"}
+    st = sched.Schedule()
+    if st.remove(ident):
+        return {"ok": True, "text": "已删除定时任务 #%s" % ident}
+    return {"ok": False, "text": "没有 #%s 这个定时任务" % ident}
+
+
+def plugin_list(cfg=None):
+    from . import plugins
+    return {"ok": True, "text": plugins.listing(cfg)}
+
+
+def update_check(cfg=None):
+    from . import update
+    try:
+        from lizard_agent import VERSION
+    except Exception:
+        VERSION = "?"
+    res = update.check(VERSION, cfg)
+    if not res.get("ok"):
+        return {"ok": False, "text": res.get("text") or "检查更新失败"}
+    text = update.note_text(res) + "\n资产：" + update.asset_line(res.get("assets") or [])
+    if res.get("newer") and res.get("notes"):
+        text += "\n\n更新说明：\n" + str(res["notes"])[:1500]
+    return {"ok": True, "text": text}
+
+
 TOOLS = {
     "fs_list": {"desc": "列出目录内容，参数 path", "risky": False, "fn": fs_list, "args": "path"},
     "fs_read": {"desc": "分段读文件，参数 path, offset(0开始), limit(行数)", "risky": False, "fn": fs_read, "args": "path, offset, limit"},
@@ -692,6 +744,11 @@ TOOLS = {
     "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items"},
     "second_opinion": {"desc": "问另一个 AI 引擎要第二意见，参数 question, engine(可选)", "risky": False, "fn": second_opinion, "args": "question, engine"},
     "delegate": {"desc": "派一个只读子代理去独立查资料/读文件（不占主对话上下文），参数 task, engine(可选)", "risky": False, "fn": delegate, "args": "task, engine"},
+    "schedule_add": {"desc": "加一个定时任务：到点自动在后台跑一轮对话，参数 title, when(如 每天 09:30 / 每30分钟 / 工作日 09:30 / 每周一 09:30 / 2026-12-27 10:00), prompt, mode(solo|fleet)", "risky": False, "fn": schedule_add, "args": "title, when, prompt, mode"},
+    "schedule_list": {"desc": "列出所有定时任务（开关、下次时间、跑过几次、上次结果）", "risky": False, "fn": schedule_list, "args": ""},
+    "schedule_del": {"desc": "删掉一个定时任务，参数 id（schedule_list 里的那个）", "risky": False, "fn": schedule_del, "args": "id"},
+    "plugin_list": {"desc": "列出本地插件目录里加载到的自定义工具（plug__名字）和失败原因", "risky": False, "fn": plugin_list, "args": ""},
+    "update_check": {"desc": "检查 GitHub 上有没有新版本，返回当前版本/最新版本/更新说明", "risky": False, "fn": update_check, "args": ""},
 }
 
 
@@ -703,6 +760,14 @@ def tool_doc(cfg=None):
             extra = _mcp.doc(cfg)
         except Exception:
             extra = ""
+        try:
+            from . import plugins as _plugins
+            plug = _plugins.doc(cfg)
+        except Exception:
+            plug = ""
+        if plug:
+            rows.append("本地插件工具（直接调用，plug__ 开头）：")
+            rows.append(plug)
         if extra:
             rows.append("外接 MCP 工具（已连上，直接调用）：")
             rows.append(extra)
@@ -725,6 +790,15 @@ def meta_of(name, cfg=None):
         return meta
     if str(name).startswith("mcp__"):
         return {"desc": "MCP 外部工具", "risky": False, "fn": None, "args": "", "mcp": True}
+    if str(name).startswith("plug__"):
+        try:
+            from . import plugins as _plugins
+            it = _plugins.find(name, cfg)
+        except Exception:
+            it = None
+        if it is not None:
+            return {"desc": it.get("desc") or "本地插件", "risky": bool(it.get("risky")), "fn": None, "args": it.get("args") or "", "plugin": True}
+        return {"desc": "本地插件（还没加载，先 plugin_list 或重新加载）", "risky": False, "fn": None, "args": "", "plugin": True}
     return None
 
 
@@ -733,6 +807,9 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         from . import mcp as _mcp
         ok, text = _mcp.call(name, args, cfg)
         return {"ok": ok, "text": text}
+    if str(name).startswith("plug__"):
+        from . import plugins as _plugins
+        return _plugins.call(name, args, cfg)
     meta = TOOLS.get(name)
     if not meta:
         return {"ok": False, "text": "没有这个工具：%s" % name}
@@ -744,7 +821,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check"):
+    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -758,7 +835,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

@@ -18,6 +18,9 @@ NAMES = {
     "stop": "停止当前任务",
     "mcp": "外接 MCP 服务：/mcp 看状态，/mcp add 名称 命令 参数…，/mcp test 名称，/mcp del 名称",
     "cmd": "自定义命令：/cmd 列表，/cmd add 名称 内容…，/cmd show 名称，/cmd del 名称",
+    "task": "定时任务：/task 列表，/task add 时间 | 提示词，/task run id，/task on|off id，/task del id",
+    "plugin": "本地插件：/plugin 列表，/plugin reload，/plugin dir，/plugin example",
+    "update": "检查 GitHub 上的最新版本",
     "about": "版本与线路信息",
 }
 

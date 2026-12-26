@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 5
+CONFIG_VERSION = 6
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -35,6 +35,10 @@ DEFAULTS = {
     "mcp_servers": [],
     "recipes": [],
     "verify": {"commands": [], "auto": False},
+    "schedule": {"enabled": True},
+    "plugins": {"dir": ""},
+    "update": {"auto_check": True, "last_check": 0},
+    "hotkey": {"enabled": True, "key": "ctrl+alt+l"},
     "workdir": "",
     "allow_shell": True,
     "allow_write": True,
@@ -207,6 +211,12 @@ class Store(object):
         except Exception:
             n = 3
         fe["max_workers"] = max(1, min(6, n))
+        try:
+            from . import hotkey as _hotkey
+            _hotkey.parse((self.get_dict("hotkey") or {}).get("key") or "ctrl+alt+l")
+        except Exception:
+            self.get_dict("hotkey")["key"] = "ctrl+alt+l"
+            issues.append("全局热键写得不对，已回到 ctrl+alt+l")
         if issues:
             self.save()
         return issues

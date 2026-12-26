@@ -33,6 +33,9 @@ jobs:
           python tests/flowgraph.py
           python tests/loop.py
           python tests/mcp.py
+          python tests/schedule.py
+          python tests/plugins.py
+          python tests/update.py
 
       - name: build
         run: |
