@@ -28,6 +28,16 @@ DEFAULTS = {
     "allow_write": True,
     "proxy": "",
     "window": "1280x800",
+    "mode": "solo",
+    "fleet": {
+        "enabled": True,
+        "max_workers": 3,
+        "engines": {
+            "chagpt": {"on": True, "model": ""},
+            "gptme": {"on": True, "model": "gpt-6-1-terra"},
+            "pollinations": {"on": True, "model": "openai-fast"},
+        },
+    },
     "custom": {"base_url": "", "key": "", "model": ""},
     "inject": {
         "name": "自定义网页注入",

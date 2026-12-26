@@ -7,12 +7,14 @@ from tkinter import ttk, messagebox
 
 from core.agent import Agent, IO
 from core.config import Store, Sessions
+from core.fleet import Fleet, FleetIO
 from core.logs import LOG
 from core.memory import MEM
 from core.runner import Runner
 from . import theme
 from .approve import ApproveDialog
 from .chat import ChatView, Composer
+from .fleet import FleetPanel
 from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
 from .settings import Settings
 from .tutorial import Tutorial
@@ -100,8 +102,10 @@ class App(tk.Tk):
         self.work = WorkPanel(self.nb, self)
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
+        self.fleet_panel = FleetPanel(self.nb, self)
         self.nb.add(self.steps, text="步骤")
         self.nb.add(self.work, text="工作流")
+        self.nb.add(self.fleet_panel, text="编队")
         self.nb.add(self.logs, text="日志")
         self.nb.add(self.mem, text="记忆")
 
@@ -130,9 +134,15 @@ class App(tk.Tk):
         self.toast("设置已保存")
 
     def update_status(self):
-        u = self.agent.runner.usage if self.agent else {"calls": 0, "retries": 0, "seconds": 0.0}
+        if self.agent is not None:
+            u = self.agent.runner.usage
+        elif getattr(self, "fleet", None) is not None:
+            u = self.fleet.usage
+        else:
+            u = {"calls": 0, "retries": 0, "seconds": 0.0}
         avg = (u["seconds"] / u["calls"]) if u.get("calls") else 0.0
-        self.status_lbl.configure(text="调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条" % (u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all())))
+        mode = "编队" if (self.cfg.get("mode") or "solo").lower() == "fleet" else "单脑"
+        self.status_lbl.configure(text="%s · 调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条" % (mode, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all())))
 
     def toast(self, text, ms=2600):
         self.toast_lbl.configure(text=text)
@@ -261,6 +271,31 @@ class App(tk.Tk):
         io.on_retry = lambda n, e, w: self.q.put(("retry", (n, e, w)))
         io.on_usage = lambda u: self.q.put(("usage", u))
         io.approve = self.approve_blocking
+        mode = (self.cfg.get("mode") or "solo").lower()
+        if mode == "fleet":
+            fio = FleetIO()
+            fio.on_event = lambda ev: self.q.put(("fleet", ev))
+            fio.on_stream = lambda p: self.q.put(("stream", p))
+            fio.on_stream_reset = lambda: self.q.put(("reset", None))
+            fio.on_error = lambda t: self.q.put(("error", t))
+            fio.on_final = lambda t: self.q.put(("final", t))
+            fio.on_step = lambda item: self.q.put(("step", item))
+            self.agent = None
+            self.fleet = Fleet(self.cfg, fio)
+            self.fleet_panel.clear()
+            fleet = self.fleet
+
+            def work():
+                try:
+                    fleet.run(text, attachments)
+                except Exception as e:
+                    self.q.put(("error", "编队未捕获异常：%s: %s" % (type(e).__name__, e)))
+                finally:
+                    self.q.put(("end", None))
+
+            self.worker = threading.Thread(target=work, daemon=True)
+            self.worker.start()
+            return
         self.agent = Agent(self.cfg, history=self.history, io=io, runner=Runner(self.cfg))
         agent = self.agent
 
@@ -285,7 +320,9 @@ class App(tk.Tk):
     def stop(self):
         if self.agent:
             self.agent.stop()
-            self.toast("已请求停止")
+        if getattr(self, "fleet", None):
+            self.fleet.stop()
+        self.toast("已请求停止")
 
     def retry_last(self):
         if self.busy:
@@ -334,12 +371,25 @@ class App(tk.Tk):
             self.chat.end_assistant()
             self.sessions.append(self.session_id, {"role": "assistant", "text": payload, "ts": int(time.time())})
             self.refresh_sessions()
-            self.history = list(getattr(self.agent, "history", []) or [])
-            self.work.end_turn(True)
-            u = self.agent.runner.usage if self.agent else {}
-            avg = (u.get("seconds", 0) / u["calls"]) if u.get("calls") else 0
-            self.chat.append_meta("完成 · %d 次调用 · 重试 %d · 平均 %.1fs" % (u.get("calls", 0), u.get("retries", 0), avg))
+            if self.agent is not None:
+                self.history = list(getattr(self.agent, "history", []) or [])
+                u = self.agent.runner.usage or {}
+                avg = (u.get("seconds", 0) / u["calls"]) if u.get("calls") else 0
+                self.work.end_turn(True)
+                self.chat.append_meta("完成 · %d 次调用 · 重试 %d · 平均 %.1fs" % (u.get("calls", 0), u.get("retries", 0), avg))
+            else:
+                self.history.append({"role": "user", "content": (self.last_req or {}).get("text") or ""})
+                self.history.append({"role": "assistant", "content": payload})
+                self.history = self.history[-40:]
+                u = getattr(self, "fleet", None).usage if getattr(self, "fleet", None) else {}
+                avg = (u.get("seconds", 0) / u["calls"]) if u.get("calls") else 0
+                self.work.end_turn(True)
+                self.chat.append_meta("编队完成 · %d 次调用 · 失败 %d · 平均 %.1fs" % (u.get("calls", 0), u.get("fails", 0), avg))
             self.refresh_memory()
+        elif kind == "fleet":
+            self.fleet_panel.on_event(payload)
+        elif kind == "fleet_ping":
+            self.fleet_panel.apply_ping(payload)
         elif kind == "error":
             self.chat.stream_reset()
             self.chat.append_error(payload)

@@ -62,8 +62,8 @@ class Settings(tk.Toplevel):
         row = theme.frame(p)
         row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(theme.px(8), theme.px(4)))
         theme.label(row, "线路", "h2").pack(side="left", padx=(0, theme.px(10)))
-        for key, txt in (("pollinations", "Pollinations 免登录"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
-            tk.Radiobutton(row, text=txt, value=key, variable=self.pvar, command=self.on_provider, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0).pack(side="left", padx=(0, theme.px(10)))
+        for key, txt in (("pollinations", "Pollinations"), ("gptme", "gpt.me"), ("chagpt", "chagpt.ai"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
+            tk.Radiobutton(row, text=txt, value=key, variable=self.pvar, command=self.on_provider, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0).pack(side="left", padx=(0, theme.px(8)))
         theme.label(p, "免登录线路匿名档模型有限；网页注入用于把站点自己的对话接口接到本地，页面不用打开。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
         self.model_e = field(p, "模型", 2, self.cfg.get("model"))
         theme.button(p, "拉列表", self.fetch_models, small=True).grid(row=2, column=2, sticky="w")
@@ -91,9 +91,10 @@ class Settings(tk.Toplevel):
         state = "normal" if key == "custom" else "disabled"
         for e in (self.base_e, self.key_e, self.cmodel_e):
             e.configure(state=state)
-        if key == "pollinations" and not (self.model_e.get() or "").strip():
+        presets = {"pollinations": "openai-fast", "gptme": "gpt-6-1-terra", "chagpt": ""}
+        if key in presets and not (self.model_e.get() or "").strip():
             self.model_e.delete(0, "end")
-            self.model_e.insert(0, "openai-fast")
+            self.model_e.insert(0, presets[key])
 
     def ui(self, fn):
         try:

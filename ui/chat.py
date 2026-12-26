@@ -237,6 +237,8 @@ class Composer(tk.Frame):
         self.retry_btn = theme.button(bar, "重试上次", self.retry_last, small=True)
         self.retry_btn.pack(side="left", padx=(theme.px(6), 0))
         self.retry_btn.configure(state="disabled")
+        self.mode_btn = theme.button(bar, self._mode_text(), self.toggle_mode, small=True)
+        self.mode_btn.pack(side="left", padx=(theme.px(6), 0))
         theme.button(bar, "清空对话", self.clear_chat, small=True).pack(side="right")
         theme.label(bar, "Enter 发送 · Shift+Enter 换行", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
         self.text.focus_set()
@@ -293,6 +295,21 @@ class Composer(tk.Frame):
 
     def stop_now(self):
         self.app.stop()
+
+    def _mode_text(self):
+        return "编队：开" if (self.app.cfg.get("mode") or "solo").lower() == "fleet" else "编队：关"
+
+    def toggle_mode(self):
+        cur = (self.app.cfg.get("mode") or "solo").lower()
+        nxt = "solo" if cur == "fleet" else "fleet"
+        self.app.cfg.set("mode", nxt)
+        self.app.cfg.save()
+        self.mode_btn.configure(text=self._mode_text())
+        self.app.update_status()
+        if nxt == "fleet":
+            self.app.toast("编队开：主脑拆解 + 多引擎并行 + 主脑合并")
+        else:
+            self.app.toast("编队关：单脑带工具执行")
 
     def retry_last(self):
         self.app.retry_last()

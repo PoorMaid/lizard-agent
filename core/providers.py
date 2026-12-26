@@ -314,6 +314,13 @@ def build(cfg):
         return OpenAICompatible("custom", "OpenAI 兼容自填", cc.get("base_url") or "", cc.get("key") or "", cc.get("model") or "")
     if key == "inject":
         return WebInject(c.get("inject") or {})
+    if key in ("gptme", "chagpt"):
+        from . import engines
+        p = engines.PRESETS[key]
+        prov = WebInject(p["spec"])
+        prov.key = key
+        prov.name = p["label"]
+        return prov
     return Pollinations()
 
 

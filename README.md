@@ -1,6 +1,6 @@
 # 蜥蜴AI Agent
 
-最新版本：v1.0.1（Windows 单文件 exe，GitHub Actions 构建，含 winsdk OCR 与 PIL 截屏）
+最新版本：v1.1.0（Windows 单文件 exe，GitHub Actions 构建，含 winsdk OCR 与 PIL 截屏）
 
 Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
 
@@ -78,3 +78,18 @@ lizard-agent/
 - `memory.json` 记忆
 - `sessions\*.jsonl` 会话
 - `logs\app.log` 日志（2MB 轮转）
+
+
+## 多 AI 编队
+
+输入栏一键切换「编队：开/关」。开编队后：主脑出 JSON 计划 → 多路引擎并行（各带角色与目标）→ 主脑合并成一份答案，全程在右栏「编队」页可见，每路流式出字。
+
+内置引擎（实测）：
+
+| 引擎 | 后端模型 | 登录 | 备注 |
+|---|---|---|---|
+| chagpt.ai | google/gemini-2.5-flash-lite | 免 | `POST /api/chat` SSE，2~4s，有 IP 限流 429 |
+| gpt.me | deepseek-v4.1-flash | 免 | 需 `model=gpt-6-1-terra` 或 `gpt-6-luna`，credits 递减 |
+| Pollinations | openai-fast | 免 | 不限次，长提示首调可能排队 |
+
+调度：失败自动换引擎、429 进冷却（15s 起逐次加倍）、合并用当前最健康引擎。站点可用性完整实测见 `docs/站点可用性.md`。
