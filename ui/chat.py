@@ -304,6 +304,10 @@ class Composer(tk.Frame):
         self.retry_btn.configure(state="disabled")
         self.mode_btn = theme.button(bar, self._mode_text(), self.toggle_mode, small=True)
         self.mode_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.perm_btn = theme.button(bar, self._perm_text(), self.perm_now, small=True)
+        self.perm_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.plan_btn = theme.button(bar, self._plan_text(), self.plan_now, small=True)
+        self.plan_btn.pack(side="left", padx=(theme.px(6), 0))
         self.mic_btn = theme.button(bar, "🎤 语音", self.mic_now, small=True)
         self.mic_btn.pack(side="left", padx=(theme.px(6), 0))
         self.read_btn = theme.button(bar, self._read_text(), self.read_now, small=True)
@@ -406,6 +410,27 @@ class Composer(tk.Frame):
             self.app.toast("编队开：主脑拆解 + 多引擎并行 + 主脑合并")
         else:
             self.app.toast("编队关：单脑带工具执行")
+
+    def _perm_text(self):
+        from core import policy
+        return "权限：" + policy.SHORT.get(policy.mode_of(self.app.cfg), "严格")
+
+    def perm_now(self):
+        self.app.cycle_policy()
+
+    def _plan_text(self):
+        from core import policy
+        return "计划：开" if policy.plan_mode(self.app.cfg) else "计划：关"
+
+    def plan_now(self):
+        self.app.toggle_plan_mode()
+
+    def sync_policy(self):
+        try:
+            self.perm_btn.configure(text=self._perm_text())
+            self.plan_btn.configure(text=self._plan_text())
+        except Exception:
+            pass
 
     def retry_last(self):
         self.app.retry_last()

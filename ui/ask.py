@@ -1,0 +1,121 @@
+import tkinter as tk
+
+from . import theme
+
+
+class Option(tk.Frame):
+    def __init__(self, master, q, label, desc, multi, on_pick):
+        tk.Frame.__init__(self, master, bg=theme.CARD, cursor="hand2")
+        self.q = q
+        self.label = label
+        self.multi = multi
+        self.on_pick = on_pick
+        self.picked = False
+        self.marker = tk.Label(self, text="○", bg=theme.CARD, fg=theme.SUB, font=theme.FONTS["h2"], width=2)
+        self.marker.pack(side="left", padx=(theme.px(8), 0), pady=theme.px(6))
+        box = theme.frame(self, bg=theme.CARD)
+        box.pack(side="left", fill="x", expand=True, pady=theme.px(6))
+        self.name = theme.label(box, label, "body", bg=theme.CARD)
+        self.name.pack(anchor="w")
+        if desc:
+            theme.label(box, desc, "tiny", fg=theme.SUB, bg=theme.CARD, wraplength=theme.px(430), justify="left").pack(anchor="w")
+        for w in (self, self.marker, box, self.name):
+            w.bind("<Button-1>", self.click)
+
+    def click(self, _e=None):
+        if self.multi:
+            self.set_picked(not self.picked)
+            self.on_pick(self.q, self.label, self.picked)
+        else:
+            self.on_pick(self.q, self.label, True)
+
+    def set_picked(self, on):
+        self.picked = on
+        self.marker.configure(text="●" if on else "○", fg=theme.ACCENT if on else theme.SUB)
+        self.configure(bg="#20313d" if on else theme.CARD)
+        for w in self.winfo_children():
+            try:
+                w.configure(bg="#20313d" if on else theme.CARD)
+            except Exception:
+                pass
+
+
+class AskDialog(tk.Toplevel):
+    def __init__(self, master, spec, on_done):
+        tk.Toplevel.__init__(self, master)
+        self.spec = spec
+        self.on_done = on_done
+        self.answers = {}
+        self.options = {}
+        self.title(spec.get("title") or "需要你选一下")
+        self.configure(bg=theme.PANEL)
+        self.transient(master)
+        w = theme.px(600)
+        h = theme.px(220 + 130 * len(spec.get("questions") or []))
+        h = min(h, theme.px(760))
+        try:
+            x = master.winfo_rootx() + (master.winfo_width() - w) // 2
+            y = master.winfo_rooty() + max(0, (master.winfo_height() - h) // 4)
+            self.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        except Exception:
+            self.geometry("%dx%d" % (w, h))
+        self.minsize(theme.px(520), theme.px(300))
+
+        theme.label(self, spec.get("title") or "需要你选一下", "h1", bg=theme.PANEL).pack(anchor="w", padx=theme.px(16), pady=(theme.px(14), theme.px(2)))
+        theme.label(self, "AI 需要你定一下方向。选完它会照着继续做。", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(16))
+
+        area = theme.frame(self, bg=theme.PANEL)
+        area.pack(fill="both", expand=True, padx=theme.px(12), pady=theme.px(8))
+        canvas = tk.Canvas(area, bg=theme.PANEL, highlightthickness=0)
+        bar = tk.Scrollbar(area, orient="vertical", command=canvas.yview)
+        inner = theme.frame(canvas, bg=theme.PANEL)
+        canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y")
+        inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+
+        for q in spec.get("questions") or []:
+            theme.label(inner, q["question"], "body", bg=theme.PANEL, wraplength=theme.px(520), justify="left").pack(anchor="w", padx=theme.px(4), pady=(theme.px(10), theme.px(4)))
+            if q.get("multi"):
+                theme.label(inner, "可多选", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(4))
+            group = []
+            for o in q["options"]:
+                row = Option(inner, q["id"], o["label"], o.get("desc"), q.get("multi"), self.pick)
+                row.pack(fill="x", padx=theme.px(4), pady=theme.px(3))
+                group.append(row)
+            self.options[q["id"]] = group
+
+        foot = theme.frame(self, bg=theme.PANEL)
+        foot.pack(fill="x", padx=theme.px(16), pady=(0, theme.px(14)))
+        theme.button(foot, "跳过（让它按默认继续）", lambda: self.done(True), small=True).pack(side="left")
+        theme.button(foot, "就按这个做", lambda: self.done(False), kind="primary").pack(side="right")
+        self.bind("<Escape>", lambda e: self.done(True))
+        self.protocol("WM_DELETE_WINDOW", lambda: self.done(True))
+        self.grab_set()
+
+    def pick(self, qid, label, on):
+        group = self.options.get(qid) or []
+        if on and group and not group[0].multi:
+            for row in group:
+                row.set_picked(row.label == label)
+            self.answers[qid] = label
+            return
+        if on and group and group[0].multi:
+            cur = self.answers.get(qid) or []
+            if label not in cur:
+                cur.append(label)
+            self.answers[qid] = cur
+            return
+        if group and group[0].multi:
+            cur = [x for x in (self.answers.get(qid) or []) if x != label]
+            self.answers[qid] = cur
+
+    def done(self, skipped):
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        res = {"answers": dict(self.answers), "skipped": bool(skipped and not self.answers)}
+        self.destroy()
+        self.on_done(res)

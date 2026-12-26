@@ -204,10 +204,25 @@ class Settings(tk.Toplevel):
         self.tc_e = field(p, "连接超时（秒）", 5, self.cfg.get("timeout_connect"), width=12)
         self.tr_e = field(p, "读取超时（秒）", 6, self.cfg.get("timeout_read"), width=12)
         self.proxy_e = field(p, "代理（可选 host:port）", 7, self.cfg.get("proxy"), width=30)
-        self.auto_v = check(p, "自动批准命令/写文件（默认关）", 8, self.cfg.get("auto_approve"))
-        self.shell_v = check(p, "允许执行命令", 9, self.cfg.get("allow_shell"))
-        self.write_v = check(p, "允许写文件", 10, self.cfg.get("allow_write"))
-        theme.label(p, "失败会退避重试；429 等更久。改完点保存。", "tiny", fg=theme.DIM).grid(row=11, column=0, columnspan=2, sticky="w", pady=theme.px(6))
+        from core import policy as policy
+        self.perm_var = tk.StringVar(value=policy.mode_of(self.cfg))
+        r = theme.frame(p)
+        r.grid(row=8, column=1, sticky="w", pady=theme.px(3))
+        for val, txt in (("strict", "严格：每次确认"), ("auto", "自动：写入放行、命令仍问"), ("yolo", "放开：不再询问")):
+            tk.Radiobutton(r, text=txt, value=val, variable=self.perm_var, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, font=theme.FONTS["small"], anchor="w").pack(anchor="w")
+        theme.label(p, "权限模式", "small", fg=theme.SUB).grid(row=8, column=0, sticky="nw", pady=theme.px(6), padx=(0, theme.px(8)))
+        self.plan_v = check(p, "计划模式：只读，先出方案再动手", 9, self.cfg.get("plan_mode"))
+        self.shell_v = check(p, "允许执行命令", 10, self.cfg.get("allow_shell"))
+        self.write_v = check(p, "允许写文件", 11, self.cfg.get("allow_write"))
+        theme.label(p, "工作目录（AI 默认在这下面干活，AGENTS.md 会自动带上）", "small", fg=theme.SUB).grid(row=12, column=0, sticky="w", pady=theme.px(4))
+        dirrow = theme.frame(p)
+        dirrow.grid(row=12, column=1, sticky="we", pady=theme.px(4))
+        self.workdir_e = theme.entry(dirrow, width=28)
+        self.workdir_e.insert(0, self.cfg.get("workdir") or "")
+        self.workdir_e.pack(side="left", fill="x", expand=True, ipady=theme.px(2))
+        theme.button(dirrow, "选", self.pick_workdir, small=True).pack(side="left", padx=theme.px(4))
+        theme.button(dirrow, "规则", self.edit_rules, small=True).pack(side="left")
+        theme.label(p, "失败会退避重试；429 等更久。改完点保存。", "tiny", fg=theme.DIM).grid(row=13, column=0, columnspan=2, sticky="w", pady=theme.px(6))
 
     def build_data(self):
         p = self.tab_data
@@ -218,6 +233,25 @@ class Settings(tk.Toplevel):
         theme.button(row, "导出记忆", self.export_memory, small=True).pack(side="left", padx=theme.px(8))
         theme.button(row, "清空记忆", self.clear_memory, small=True, kind="danger").pack(side="left")
         theme.label(p, "记忆在本地 memory.json，网页那侧的会话摘要会一起注入提示词。", "tiny", fg=theme.DIM).pack(anchor="w", padx=theme.px(10), pady=theme.px(10))
+
+    def pick_workdir(self):
+        from tkinter import filedialog
+        p = filedialog.askdirectory(title="选一个工作目录")
+        if p:
+            self.workdir_e.delete(0, "end")
+            self.workdir_e.insert(0, p)
+
+    def edit_rules(self):
+        from core import project
+        p = project.ensure_global(self.cfg)
+        try:
+            os.startfile(p)
+        except Exception:
+            try:
+                import subprocess
+                subprocess.Popen(["notepad", p])
+            except Exception as e:
+                messagebox.showinfo("规则文件", "规则文件在：\n%s\n\n%s" % (p, e), parent=self)
 
     def open_root(self):
         try:
@@ -274,7 +308,11 @@ class Settings(tk.Toplevel):
             except Exception:
                 c.set(key, dflt)
         c.set("proxy", self.proxy_e.get().strip())
-        c.set("auto_approve", bool(self.auto_v.get()))
+        mode = self.perm_var.get() if hasattr(self, "perm_var") else "strict"
+        c.set("approve_mode", mode)
+        c.set("auto_approve", mode == "yolo")
+        c.set("plan_mode", bool(self.plan_v.get()))
+        c.set("workdir", self.workdir_e.get().strip() if hasattr(self, "workdir_e") else c.get("workdir") or "")
         c.set("allow_shell", bool(self.shell_v.get()))
         c.set("allow_write", bool(self.write_v.get()))
 

@@ -19,8 +19,12 @@ AGENT_SYSTEM = """你是「蜥蜴AI Agent」，运行在用户 Windows 电脑上
 6. 屏幕内容用 screen_read；长文件用 fs_read 的 offset/limit 分段读。
 7. 你要动手就直接输出围栏块调用工具，绝不能让用户自己复制命令去跑；能查的先去查，别凭印象答。
 8. 代码块标语言；列表用短句；不要复述用户原话，不要客套开场白。
+9. 需求含糊、有多种做法、或一处选择会影响后面很多步时，用 ask_user 给用户出选择题：标题一句话，选项 2~4 个，label 就是选项名（4~12 字），desc 补一句差别（不超过 16 字），别长篇大论，别问能自己查到的事。
+10. 任务是三步以上的活，先用 plan_set 写一张清单（每项一句），做完一项就整份覆盖更新一次状态，让用户看得见进度。
+11. 改文件优先用 fs_edit 精确替换原文，不要整篇重写；改之前先 fs_read 看清要替换的那几行。
+12. 拿不准时可以用 second_opinion 问另一个模型，但别把它当主力，也别一个问题问两次。
 
-{memory}
+{memory}{rules}
 """
 
 FLEET_PLAN = """你是编队主脑，负责把用户任务拆成可以并行推进的子任务。
@@ -50,8 +54,9 @@ def now_text():
     return time.strftime("%Y-%m-%d %H:%M %A")
 
 
-def agent_system(tools_doc, memory_block):
-    return AGENT_SYSTEM.format(now=now_text(), tools=tools_doc, memory=memory_block or "【本地记忆】（暂无）")
+def agent_system(tools_doc, memory_block, rules_block=""):
+    rules = ("\n" + rules_block) if rules_block else ""
+    return AGENT_SYSTEM.format(now=now_text(), tools=tools_doc, memory=memory_block or "【本地记忆】（暂无）", rules=rules)
 
 
 def fleet_plan(n):

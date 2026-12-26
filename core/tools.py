@@ -9,7 +9,7 @@ import time
 
 import requests
 
-from . import screen
+from . import diff, screen
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -344,10 +344,69 @@ def doc_read(path, max_chars=20000):
     return {"ok": False, "text": "只支持 .docx / .pdf；其它文本用 fs_read"}
 
 
+def fs_edit(path, old, new, count=1):
+    p = os.path.expandvars(os.path.expanduser(path or ""))
+    if not os.path.isfile(p):
+        return {"ok": False, "text": "文件不存在：%s" % p}
+    old = old if old is not None else ""
+    new = new if new is not None else ""
+    if not old:
+        return {"ok": False, "text": "要给出 old（被替换的原文），否则请用 fs_write"}
+    try:
+        with open(p, "r", encoding="utf-8", errors="ignore") as f:
+            text = f.read()
+    except Exception as e:
+        return {"ok": False, "text": "读文件失败：" + short_err(e)}
+    hits = text.count(old)
+    if hits == 0:
+        return {"ok": False, "text": "没找到这段原文，一个字都不能差。可以先用 fs_read 看准确内容再改。"}
+    try:
+        n = max(1, int(count))
+    except Exception:
+        n = 1
+    replaced = text.replace(old, new, n if count else -1)
+    try:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(replaced)
+    except Exception as e:
+        return {"ok": False, "text": "写回失败：" + short_err(e)}
+    add, rm = diff.summary(text, replaced)
+    return {"ok": True, "text": "已改 %s（命中 %d 处，替换 %d 处，+%d -%d 行）\n%s" % (p, hits, min(n, hits), add, rm, diff.make(text, replaced, 40))}
+
+
+def second_opinion(question, engine="", cfg=None):
+    from . import engines
+    q = (question or "").strip()[:4000]
+    if not q:
+        return {"ok": False, "text": "要给出要问的问题"}
+    if cfg is None:
+        return {"ok": False, "text": "缺少配置，无法调别的引擎"}
+    order = engines.chain(cfg, first=(engine or None))
+    errs = []
+    for it in order[:2]:
+        try:
+            prov, view = engines.make(it["id"], cfg, it["model"])
+            view._o["stream"] = False
+            view._o["max_tokens"] = 900
+            view._o["timeout_read"] = 90
+            res = prov.chat([
+                {"role": "system", "content": "你是另一个独立模型，只负责给出你自己的判断。中文，结论先行，400 字内，不要客套。"},
+                {"role": "user", "content": q},
+            ], view)
+            text = (res.text or "").strip()
+            if text:
+                return {"ok": True, "text": "【%s 的看法】\n%s" % (engines.label_of(it["id"]), text[:1800])}
+            errs.append("%s：空回复" % it["id"])
+        except Exception as e:
+            errs.append("%s：%s" % (it["id"], short_err(e)))
+    return {"ok": False, "text": "别的引擎都没答上来（%s）。可以稍后再试，或直接用你自己的判断。" % "；".join(errs)}
+
+
 TOOLS = {
     "fs_list": {"desc": "列出目录内容，参数 path", "risky": False, "fn": fs_list, "args": "path"},
     "fs_read": {"desc": "分段读文件，参数 path, offset(0开始), limit(行数)", "risky": False, "fn": fs_read, "args": "path, offset, limit"},
     "fs_write": {"desc": "写文件，参数 path, content, mode(append|overwrite)", "risky": True, "fn": fs_write, "args": "path, content, mode"},
+    "fs_edit": {"desc": "精确替换文件里的一段原文（比整篇重写安全），参数 path, old, new, count=1", "risky": True, "fn": fs_edit, "args": "path, old, new, count"},
     "fs_search": {"desc": "按正则搜目录文本，参数 root, pattern, glob", "risky": False, "fn": fs_search, "args": "root, pattern, glob"},
     "fs_mkdir": {"desc": "新建目录（含多级），参数 path", "risky": False, "fn": fs_mkdir, "args": "path"},
     "doc_read": {"desc": "读 Word(.docx) 或 PDF 的正文，参数 path, max_chars", "risky": False, "fn": doc_read, "args": "path, max_chars"},
@@ -365,6 +424,9 @@ TOOLS = {
     "voice_gen": {"desc": "生成语音音频文件 mp3，参数 text, voice, rate, name", "risky": False, "fn": voice_gen, "args": "text, voice, rate, name"},
     "img_gen": {"desc": "按文字描述生成图片并保存，参数 prompt, width, height, name", "risky": False, "fn": img_gen, "args": "prompt, width, height, name"},
     "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
+    "ask_user": {"desc": "弹出选择题问用户（自己写标题和选项文字），参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
+    "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items"},
+    "second_opinion": {"desc": "问另一个 AI 引擎要第二意见，参数 question, engine(可选)", "risky": False, "fn": second_opinion, "args": "question, engine"},
 }
 
 
@@ -372,16 +434,20 @@ def tool_doc():
     return "\n".join("- %s(%s)：%s" % (n, m["args"], m["desc"]) for n, m in TOOLS.items())
 
 
-def run(name, args, allow_shell=True, allow_write=True):
+def run(name, args, allow_shell=True, allow_write=True, cfg=None):
     meta = TOOLS.get(name)
     if not meta:
         return {"ok": False, "text": "没有这个工具：%s" % name}
+    if meta.get("special"):
+        return {"ok": False, "text": "%s 需要界面配合，不能在工具层直接执行" % name}
     if name == "sh_run" and not allow_shell:
         return {"ok": False, "text": "设置里关掉了命令执行"}
     if name == "fs_write" and not allow_write:
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
+    if name == "second_opinion":
+        kwargs["cfg"] = cfg
     dropped = []
     try:
         params = inspect.signature(fn).parameters
@@ -394,7 +460,7 @@ def run(name, args, allow_shell=True, allow_write=True):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_search", "fs_mkdir", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

@@ -3,13 +3,15 @@ import re
 import threading
 import time
 
-from . import errors, prompts, providers, tools
+from . import errors, plan, policy, project, prompts, providers, questions, tools
 from .logs import LOG
 from .memory import MEM
 from .runner import Cancel, Runner, limit_text, trim_messages
 
 FENCE_RE = re.compile(r"```(?:lizard|json|tool)?\s*(\{(?:.|\n)*?\})\s*```", re.I)
 RAW_RE = re.compile(r"\{\s*\"tool\"\s*:(?:.|\n)*?\}\s*$", re.I)
+OPT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:[A-Da-d]|\d)[\.\、\)]\s*\S", re.M)
+ASK_RE = re.compile(r"(请选择|选一个|选哪个|选项|要不要|哪种方案|下面哪个)")
 
 class IO(object):
     def __init__(self):
@@ -24,6 +26,8 @@ class IO(object):
         self.on_retry = None
         self.on_usage = None
         self.approve = None
+        self.ask = None
+        self.plan = None
 
 
 class Agent(object):
@@ -42,7 +46,11 @@ class Agent(object):
         mem = MEM.render(user_text, 8)
         summ = MEM.render_summaries(2)
         mem_block = "\n".join(x for x in (mem, summ) if x)
-        return prompts.agent_system(tools.tool_doc(), mem_block)
+        try:
+            rules = project.rules_block(self.cfg)
+        except Exception:
+            rules = ""
+        return prompts.agent_system(tools.tool_doc(), mem_block, rules)
 
     def run_turn(self, user_text, attachments=None):
         c = self.io
@@ -73,6 +81,7 @@ class Agent(object):
         final_text = ""
         seen = {}
         repeats = 0
+        fixes = 0
         for step in range(max_steps):
             if self.cancel.is_set():
                 if c.on_error:
@@ -121,6 +130,25 @@ class Agent(object):
             call = self._parse_tool(raw)
             if c.on_step:
                 c.on_step({"kind": "llm_done", "title": "第 %d 步 · 用时 %.1fs" % (step + 1, cost), "detail": (raw.strip()[:400] or "(空)"), "ok": True, "cost": cost})
+            head = raw.lstrip()
+            if call is None and fixes < 3 and head[:1] in ("`", "{") and len(head) > 12:
+                fixes += 1
+                if c.on_stream_reset:
+                    c.on_stream_reset()
+                messages.append({"role": "assistant", "content": raw.strip()[:2000]})
+                messages.append({"role": "user", "content": "【格式纠正】上面这个围栏块不是合法 JSON（可能被截断或缺引号）。要么重新输出一个完整合法的工具块，要么直接用中文给答案，二选一。"})
+                if c.on_step:
+                    c.on_step({"kind": "note", "title": "工具块 JSON 不合法，已要求重发", "detail": raw.strip()[:200], "ok": False})
+                continue
+            if call is None and fixes < 2 and self._looks_like_mcq(raw):
+                fixes += 1
+                if c.on_stream_reset:
+                    c.on_stream_reset()
+                messages.append({"role": "assistant", "content": raw.strip()})
+                messages.append({"role": "user", "content": "【格式纠正】不要把选项写成正文。这是一次选择题，要用 ask_user 工具块：{\"tool\":\"ask_user\",\"args\":{\"title\":\"…\",\"questions\":[{\"question\":\"…\",\"options\":[{\"label\":\"…\",\"desc\":\"…\"}]}]}}。现在只输出这个围栏块。"})
+                if c.on_step:
+                    c.on_step({"kind": "note", "title": "模型把选项写成了正文，已要求改用弹窗提问", "detail": raw.strip()[:200], "ok": True})
+                continue
             if call is None:
                 if state["mode"] != "text":
                     if c.on_stream_reset:
@@ -159,13 +187,25 @@ class Agent(object):
                 obs = "没有这个工具：%s，可用工具见系统说明" % name
             else:
                 allowed = True
-                if meta["risky"] and not self.cfg.get("auto_approve"):
+                if meta.get("special"):
+                    obs = self._special(name, args)
+                    ok = not obs.startswith("（失败")
+                    if c.on_tool_result:
+                        c.on_tool_result({"tool": name, "ok": ok, "text": obs})
+                    if c.on_step:
+                        c.on_step({"kind": "tool", "title": "%s %s" % ("✓" if ok else "✗", name), "detail": obs[:1200], "ok": ok})
+                    messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs[:8000])})
+                    continue
+                if policy.blocked_by_plan(self.cfg, name, meta):
+                    allowed = False
+                    obs = "现在是计划模式，只允许读和查。先跟用户确认方案，等切回执行模式再动手。"
+                elif policy.needs_approval(self.cfg, name, meta):
                     allowed = self._ask(name, args)
                 if not allowed:
                     ok = False
                     obs = "用户拒绝执行 %s，请换不需要这个动作的方案，或先问用户" % name
                 else:
-                    out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)))
+                    out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
                     ok = bool(out.get("ok"))
                     obs = out.get("text") or ""
             if c.on_tool_result:
@@ -195,6 +235,57 @@ class Agent(object):
         if c.on_usage:
             c.on_usage(dict(self.runner.usage))
 
+    def _salvage_json(self, txt):
+        cands = [txt]
+        cur = txt
+        for _ in range(60):
+            cut = max(cur.rfind(","), cur.rfind("{"), cur.rfind("["))
+            if cut <= 0:
+                break
+            cur = cur[:cut]
+            cands.append(cur)
+        for c in cands:
+            try:
+                return json.loads(self._close_json(c))
+            except Exception:
+                continue
+        return None
+
+    def _close_json(self, txt):
+        stack = []
+        instr = False
+        esc = False
+        for ch in txt:
+            if instr:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    instr = False
+                continue
+            if ch == '"':
+                instr = True
+            elif ch in "{[":
+                stack.append("}" if ch == "{" else "]")
+            elif ch in "}]" and stack:
+                stack.pop()
+        out = txt
+        if instr:
+            out += '"'
+        out = out.rstrip().rstrip(",")
+        while out.endswith(":") or out.endswith(",{"):
+            out = out[:-1].rstrip().rstrip(",")
+        out += "".join(reversed(stack))
+        return out
+
+    def _looks_like_mcq(self, text):
+        t = text or ""
+        if len(t) < 40:
+            return False
+        marks = len(OPT_RE.findall(t))
+        return marks >= 2 and bool(ASK_RE.search(t))
+
     def _wrap_up(self, provider, messages, max_steps):
         if self.cancel.is_set():
             return ""
@@ -218,6 +309,34 @@ class Agent(object):
                 self.io.on_retry(n, err, wait)
         return cb
 
+    def _special(self, name, args):
+        c = self.io
+        if name == "ask_user":
+            if getattr(self, "_asked", 0) >= 1:
+                return "（不要再问）这一轮已经问过用户一次了。按已有选择继续；真要再问，就把问题写进最终回答里让用户回。"
+            spec = questions.normalize(args)
+            if not spec["questions"]:
+                return "（失败）没有给出有效问题。要写成 title + questions[{question, options[{label, desc}]}]，选项 2~4 个。"
+            if not c.ask:
+                return "（失败）当前界面不支持弹窗提问，自己按最合理的方式继续。"
+            try:
+                res = c.ask(spec) or {}
+            except Exception as e:
+                return "（失败）提问没弹出来：%s" % e
+            self._asked = getattr(self, "_asked", 0) + 1
+            return questions.payload_for_model(spec, res.get("answers") or {}, bool(res.get("skipped")))
+        if name == "plan_set":
+            items = plan.normalize(args)
+            if not items:
+                return "（失败）清单为空。要传 items[{text, status}]，整份覆盖。"
+            if c.plan:
+                try:
+                    c.plan(items)
+                except Exception:
+                    pass
+            return plan.payload_for_model(items)
+        return "（失败）未知的特殊工具：%s" % name
+
     def _ask(self, name, args):
         if not self.io.approve:
             return False
@@ -236,14 +355,25 @@ class Agent(object):
             if m2:
                 cand = m2.group(0)
         if not cand:
+            stripped = text.strip()
+            if stripped.startswith("```"):
+                body = stripped.split("\n", 1)[1] if "\n" in stripped else stripped[3:]
+                if body.rstrip().endswith("```"):
+                    body = body.rstrip()[:-3]
+                cand = body.strip()
+            elif stripped.startswith("{"):
+                cand = stripped
+        if not cand:
             return None
-        try:
-            obj = json.loads(cand)
-        except Exception:
+        obj = None
+        for text_try in (cand, cand.replace("\n", " "), self._close_json(cand), self._close_json(cand.replace("\n", " "))):
             try:
-                obj = json.loads(cand.replace("\n", " "))
+                obj = json.loads(text_try)
+                break
             except Exception:
-                return None
+                continue
+        if obj is None:
+            obj = self._salvage_json(cand)
         return obj if isinstance(obj, dict) and obj.get("tool") else None
 
     def _persist(self, user_text, answer):

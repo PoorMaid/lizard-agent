@@ -108,6 +108,8 @@ def make_app():
     a.fleet_panel = FleetPanel("fleet")
     a.voice_panel = VoicePanel("voice")
     a.mem = Rec("mem")
+    a.plan_panel = Rec("plan")
+    a.nb = Rec("nb")
     a.toast_lbl = Status()
     a.sess_items = []
     a.sess_list = Rec("sess_list")
@@ -154,6 +156,8 @@ def test_router():
     ck("route.mic_text", ("voice", "帮我读屏幕") in a.composer.calls)
     a.handle("voice_msg", {"ok": True, "engine": "edge"})
     ck("route.voice", any(c[0] == "on_speak" for c in a.voice_panel.calls))
+    a.handle("plan_update", [{"text": "第一步", "status": "doing"}])
+    ck("route.plan", any(c[0] == "update_items" for c in a.plan_panel.calls))
     a.handle("fleet", {"type": "plan", "steps": []})
     ck("route.fleet", any(c[0] == "on_event" for c in a.fleet_panel.calls))
     a.handle("usage", {})

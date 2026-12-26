@@ -12,13 +12,16 @@ from core.logs import LOG
 from core import asr
 from core import voice as voicelib
 from core.memory import MEM
+from core import policy as policy
 from core.runner import Runner
 from core.tasks import TaskManager
 from . import theme
 from .approve import ApproveDialog
+from .ask import AskDialog
 from .chat import ChatView, Composer
 from .fleet import FleetPanel
 from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
+from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
 from .tutorial import Tutorial
@@ -120,12 +123,14 @@ class App(tk.Tk):
         self.nb = ttk.Notebook(rightbox)
         self.nb.pack(fill="both", expand=True, padx=theme.px(4), pady=theme.px(6))
         self.steps = StepsPanel(self.nb, self)
+        self.plan_panel = PlanPanel(self.nb, self)
         self.work = WorkPanel(self.nb, self)
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
         self.fleet_panel = FleetPanel(self.nb, self)
         self.voice_panel = VoicePanel(self.nb, self)
         self.nb.add(self.steps, text="步骤")
+        self.nb.add(self.plan_panel, text="计划")
         self.nb.add(self.work, text="工作流")
         self.nb.add(self.fleet_panel, text="编队")
         self.nb.add(self.voice_panel, text="语音")
@@ -166,7 +171,8 @@ class App(tk.Tk):
         avg = (u["seconds"] / u["calls"]) if u.get("calls") else 0.0
         mode = "编队" if (self.cfg.get("mode") or "solo").lower() == "fleet" else "单脑"
         act = len(self.tasks.active())
-        self.status_lbl.configure(text="%s · 调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条 · 后台 %d" % (mode, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all()), act))
+        perm = policy.describe(self.cfg)
+        self.status_lbl.configure(text="%s · %s · 调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条 · 后台 %d" % (mode, perm, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all()), act))
 
     def toast(self, text, ms=2600):
         self.toast_lbl.configure(text=text)
@@ -179,6 +185,21 @@ class App(tk.Tk):
 
     def open_settings(self):
         Settings(self, self)
+
+    def cycle_policy(self):
+        m = policy.cycle(self.cfg)
+        self.composer.sync_policy()
+        self.update_status()
+        self.toast("权限：%s" % policy.LABEL.get(m, m))
+        LOG.info("ui", "权限模式切换为 %s" % m)
+
+    def toggle_plan_mode(self):
+        on = not policy.plan_mode(self.cfg)
+        self.cfg.set("plan_mode", on)
+        self.cfg.save()
+        self.composer.sync_policy()
+        self.update_status()
+        self.toast("计划模式：%s" % ("只读、先出方案" if on else "关闭，可以动手"))
 
     def open_tutorial(self):
         Tutorial(self)
@@ -341,6 +362,8 @@ class App(tk.Tk):
         io.on_retry = lambda n, e, w: self.q.put(("retry", (n, e, w)))
         io.on_usage = lambda u: self.q.put(("usage", u))
         io.approve = self.approve_blocking
+        io.ask = self.ask_blocking
+        io.plan = lambda items: self.q.put(("plan_update", items))
         mode = (self.cfg.get("mode") or "solo").lower()
         if mode == "fleet":
             fio = FleetIO()
@@ -350,6 +373,8 @@ class App(tk.Tk):
             fio.on_error = lambda t: self.q.put(("error", t))
             fio.on_final = lambda t: self.q.put(("final", t))
             fio.on_step = lambda item: self.q.put(("step", item))
+            fio.ask = self.ask_blocking
+            fio.plan = lambda items: self.q.put(("plan_update", items))
             self.agent = None
             self.fleet = Fleet(self.cfg, fio)
             self.fleet_panel.clear()
@@ -367,6 +392,13 @@ class App(tk.Tk):
             agent.run_turn(text, attachments)
 
         self.worker = self.tasks.spawn("send", work, exclusive=True)
+
+    def ask_blocking(self, spec):
+        evt = threading.Event()
+        box = {"v": {"answers": {}, "skipped": True}}
+        self.q.put(("ask", (spec, evt, box)))
+        evt.wait(timeout=600)
+        return box["v"]
 
     def approve_blocking(self, name, args):
         evt = threading.Event()
@@ -583,6 +615,19 @@ class App(tk.Tk):
             self.chat.append_warn("第 %d 次重试：%s（等 %.0fs）" % (n, e, w))
         elif kind == "usage":
             self.update_status()
+        elif kind == "ask":
+            spec, evt, box = payload
+
+            def got(res):
+                box["v"] = res
+                evt.set()
+                from core import questions
+                self.chat.append_system("已回答 AI 的提问：\n" + questions.render_answers(spec, res.get("answers") or {}))
+
+            AskDialog(self, spec, got)
+        elif kind == "plan_update":
+            self.plan_panel.update_items(payload)
+            self.nb.select(self.plan_panel)
         elif kind == "approve":
             name, args, evt, box = payload
 

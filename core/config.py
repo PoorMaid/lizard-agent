@@ -18,7 +18,7 @@ DEFAULTS = {
     "provider": "pollinations",
     "model": "openai-fast",
     "temperature": 0.6,
-    "max_tokens": 1400,
+    "max_tokens": 2000,
     "stream": True,
     "timeout_connect": 15,
     "timeout_read": 180,
@@ -28,6 +28,9 @@ DEFAULTS = {
     "max_input_chars": 24000,
     "max_history": 30,
     "auto_approve": False,
+    "approve_mode": "",
+    "plan_mode": False,
+    "workdir": "",
     "allow_shell": True,
     "allow_write": True,
     "proxy": "",
@@ -185,6 +188,10 @@ class Store(object):
         if (self.get("provider") or "") not in ("pollinations", "gptme", "chagpt", "custom", "inject"):
             self.set("provider", "pollinations")
             issues.append("未知线路，已回到 Pollinations")
+        am = (self.get("approve_mode") or "").lower()
+        if am and am not in ("strict", "auto", "yolo"):
+            self.set("approve_mode", "strict")
+            issues.append("权限模式不认，已回到严格")
         if (self.get("mode") or "solo") not in ("solo", "fleet"):
             self.set("mode", "solo")
             issues.append("未知模式，已回到单脑")

@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import errors, prompts, tools
+from core import diff, errors, plan, policy, project, prompts, questions, tools
 from core.agent import Agent
 from core.config import Sessions, Store
 from core.memory import MEM
@@ -127,12 +127,90 @@ def test_dedupe_parse():
     ck("agent.parse_plain", a._parse_tool("直接给答案") is None)
 
 
+def test_questions():
+    spec = questions.normalize({"title": "要不要备份", "questions": [
+        {"question": "备份到哪", "options": [{"label": "D 盘", "desc": "本机第二块盘"}, {"label": "移动硬盘", "desc": "要插上"}], "multi": False},
+        {"question": "备份哪些", "options": ["文档", "照片", "全部"], "multi": True},
+    ]})
+    ck("ask.normalize", len(spec["questions"]) == 2 and spec["questions"][1]["multi"] and spec["questions"][1]["options"][0]["label"] == "文档")
+    ck("ask.invalid", questions.is_valid({"title": "x"}) is False)
+    payload = questions.payload_for_model(spec, {"q1": "D 盘", "q2": ["文档", "照片"]})
+    ck("ask.payload", "D 盘" in payload and "文档、照片" in payload)
+    ck("ask.skip", "跳过了" in questions.payload_for_model(spec, {}, True))
+
+
+def test_plan():
+    items = plan.normalize({"items": [{"text": "读代码", "status": "done"}, {"text": "改配置", "status": "doing"}, {"text": "跑测试", "status": "weird"}]})
+    ck("plan.normalize", [x["status"] for x in items] == ["done", "doing", "pending"])
+    ck("plan.stats", plan.stats(items)["left"] == 2)
+    ck("plan.render", "1/3" in plan.payload_for_model(items), plan.render(items))
+
+
+def test_policy():
+    d = tempfile.mkdtemp()
+    cfg = Store(path=os.path.join(d, "c.json"))
+    risky = {"risky": True}
+    safe = {"risky": False}
+    cfg.set("approve_mode", "strict")
+    ck("policy.strict", policy.needs_approval(cfg, "sh_run", risky) and not policy.needs_approval(cfg, "fs_list", safe))
+    cfg.set("approve_mode", "auto")
+    ck("policy.auto", policy.needs_approval(cfg, "sh_run", risky) and not policy.needs_approval(cfg, "fs_write", risky))
+    cfg.set("approve_mode", "yolo")
+    ck("policy.yolo", not policy.needs_approval(cfg, "sh_run", risky))
+    cfg.set("plan_mode", True)
+    ck("policy.plan", policy.blocked_by_plan(cfg, "fs_edit", risky) and policy.describe(cfg).startswith("计划模式"))
+
+
+def test_project():
+    d = tempfile.mkdtemp()
+    cfg = Store(path=os.path.join(d, "c.json"))
+    open(os.path.join(d, "AGENTS.md"), "w", encoding="utf-8").write("代码不要写注释")
+    cfg.set("workdir", d)
+    block = project.rules_block(cfg)
+    ck("project.rules", "代码不要写注释" in block and "AGENTS.md" in block)
+
+
+def test_diff():
+    d = diff.make("a\nb\nc", "a\nB\nc")
+    ck("diff.make", "-b" in d and "+B" in d)
+    ck("diff.summary", diff.summary("a\nb", "a\nb\nc") == (1, 0))
+
+
+def test_agent_special():
+    d = tempfile.mkdtemp()
+    cfg = Store(path=os.path.join(d, "c.json"))
+    seen = {"plan": None}
+
+    class IO2(object):
+        def __init__(self):
+            self.ask = None
+            self.answers = {"answers": {"q1": "D 盘"}, "skipped": False}
+            self.ask = lambda spec: self.answers
+            self.plan = lambda items: seen.__setitem__("plan", items)
+
+    a = Agent(cfg, io=IO2())
+    out = a._special("ask_user", {"title": "选", "questions": [{"question": "备份到哪", "options": ["D 盘", "移动硬盘"]}]})
+    ck("agent.ask", "D 盘" in out, out)
+    out = a._special("ask_user", {"title": "空"})
+    ck("agent.ask_once", "不要再问" in out, out)
+    a2 = Agent(cfg, io=IO2())
+    ck("agent.ask_invalid", a2._special("ask_user", {"title": "空"}).startswith("（失败"))
+    out = a._special("plan_set", {"items": [{"text": "第一步", "status": "doing"}]})
+    ck("agent.plan", seen["plan"] and "第一步" in out)
+
+
 def main():
     test_config()
     test_sessions()
     test_tasks()
     test_errors()
     test_tools()
+    test_questions()
+    test_plan()
+    test_policy()
+    test_project()
+    test_diff()
+    test_agent_special()
     test_prompts()
     test_memory()
     test_dedupe_parse()
