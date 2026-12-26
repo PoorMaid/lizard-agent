@@ -17,6 +17,16 @@ def tokens(text):
     return set(p for p in parts if p not in STOP)
 
 
+def _keep_score(rec, now=None):
+    now = now or time.time()
+    age_days = max(0.0, (now - rec.get("ts", now)) / 86400.0)
+    hits = int(rec.get("hits", 1) or 1)
+    tagged = 1.6 if rec.get("tags") else 1.0
+    asked = 1.8 if rec.get("source") in ("user", "agent") else 1.0
+    fresh = 1.0 / (1.0 + age_days / 30.0)
+    return (hits * 2.0 + 1.0) * tagged * asked * (0.5 + fresh)
+
+
 class Memory(object):
     def __init__(self, path=MEM_PATH):
         ensure_dirs()
@@ -60,7 +70,7 @@ class Memory(object):
             rec = {"id": uuid.uuid4().hex[:10], "text": text[:2000], "tags": list(tags or []), "source": source, "kind": kind, "ts": int(time.time()), "hits": 1}
             self.data["facts"].append(rec)
             if len(self.data["facts"]) > MAX_FACTS:
-                self.data["facts"] = sorted(self.data["facts"], key=lambda x: -(x.get("hits", 1) * 1000 + x.get("ts", 0)))[:MAX_FACTS]
+                self.data["facts"] = sorted(self.data["facts"], key=lambda x: -_keep_score(x))[:MAX_FACTS]
             self.save()
             return rec
 
@@ -69,6 +79,8 @@ class Memory(object):
         if not text:
             return
         with self.lock:
+            if self.data["summaries"] and self.data["summaries"][-1].get("text") == text[:1500]:
+                return
             self.data["summaries"].append({"ts": int(time.time()), "session": session_id, "text": text[:1500]})
             self.data["summaries"] = self.data["summaries"][-80:]
             self.save()

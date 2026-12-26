@@ -24,9 +24,16 @@ class PlanPanel(tk.Frame):
         self.bar.pack(side="right", fill="y", padx=(0, theme.px(4)))
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         theme.label(self, "AI 用 plan_set 写清单；做完一项自己勾一项。", "tiny", fg=theme.DIM).pack(anchor="w", padx=theme.px(8), pady=(0, theme.px(8)))
+        self.session_id = ""
+        self.load_for("")
+
+    def load_for(self, sid):
+        self.session_id = sid or ""
+        self.update_items(planlib.load(self.session_id))
 
     def update_items(self, items):
         self.items = planlib.normalize({"items": items})
+        self.persist()
         for w in self.inner.winfo_children():
             w.destroy()
         s = planlib.stats(self.items)
@@ -41,6 +48,17 @@ class PlanPanel(tk.Frame):
             tk.Label(row, text=planlib.ICON.get(it["status"], "○"), bg=row["bg"], fg=color, font=theme.FONTS["body"]).pack(side="left", padx=(theme.px(6), theme.px(4)), pady=theme.px(4))
             tk.Label(row, text="%d. %s" % (i, it["text"]), bg=row["bg"], fg=theme.TEXT if it["status"] != "done" else theme.SUB, font=theme.FONTS["small"], anchor="w", justify="left", wraplength=theme.px(300)).pack(side="left", fill="x", expand=True)
 
-    def clear(self):
+    def persist(self):
+        try:
+            planlib.save(self.items, self.session_id)
+        except Exception:
+            pass
+
+    def clear(self, keep_file=True):
         self.items = []
-        self.update_items([])
+        if keep_file:
+            self.update_items([])
+        else:
+            for w in self.inner.winfo_children():
+                w.destroy()
+            self.head.configure(text="计划板还是空的", fg=theme.SUB)

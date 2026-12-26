@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import diff, errors, plan, policy, project, prompts, questions, tools
+from core import commands, context, diff, errors, plan, policy, project, prompts, questions, toolparse, tools, undo, workspace
 from core.agent import Agent
 from core.config import Sessions, Store
 from core.memory import MEM
@@ -199,6 +199,118 @@ def test_agent_special():
     ck("agent.plan", seen["plan"] and "第一步" in out)
 
 
+def test_workspace():
+    d = tempfile.mkdtemp()
+    with workspace.scope(d):
+        ck("workspace.relative", workspace.resolve("a/b.txt") == os.path.normpath(os.path.join(d, "a", "b.txt")))
+        ck("workspace.absolute", workspace.resolve(d) == os.path.normpath(d))
+        out = tools.fs_write("sub/hello.txt", "hi", "overwrite")
+        ck("workspace.write", out["ok"] and os.path.isfile(os.path.join(d, "sub", "hello.txt")), out)
+        out = tools.fs_read("sub/hello.txt")
+        ck("workspace.read", out["ok"] and "hi" in out["text"])
+        out = tools.fs_tree(".", 2, 50)
+        ck("workspace.tree", out["ok"] and "hello.txt" in out["text"])
+        ck("workspace.exists", tools.fs_exists("sub/hello.txt")["ok"] and not tools.fs_exists("nope.txt")["ok"])
+    ck("workspace.restored", workspace.resolve("x") == os.path.normpath(os.path.abspath("x")))
+
+
+def test_encoding():
+    undo.clear()
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "gbk.txt")
+    with open(p, "wb") as f:
+        f.write("标题 中文\n正文 ABC\n".encode("gbk"))
+    out = tools.fs_read(p)
+    ck("encoding.read", out["ok"] and "标题 中文" in out["text"], out["text"][:80])
+    out = tools.fs_edit(p, "正文 ABC", "正文 改过")
+    raw = open(p, "rb").read()
+    ck("encoding.edit", out["ok"] and "正文 改过".encode("gbk") in raw)
+    out = tools.fs_write(p, "补一行\n", "append")
+    ck("encoding.append", out["ok"] and "补一行".encode("gbk") in open(p, "rb").read())
+    p2 = os.path.join(d, "u8.txt")
+    tools.fs_write(p2, "正常 UTF-8 中文", "overwrite")
+    ck("encoding.utf8", "正常 UTF-8 中文" in open(p2, encoding="utf-8").read())
+    undo.clear()
+
+
+def test_undo():
+    undo.clear()
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "f.txt")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("old")
+    undo.snap(p, "t")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("new")
+    res = undo.undo()
+    ck("undo.content", res["ok"] and open(p, encoding="utf-8").read() == "old", res)
+    p2 = os.path.join(d, "new.txt")
+    undo.snap(p2, "create")
+    open(p2, "w", encoding="utf-8").write("x")
+    res = undo.undo()
+    ck("undo.created", res["ok"] and not os.path.exists(p2), res)
+    undo.clear()
+
+
+def test_context():
+    d = tempfile.mkdtemp()
+    cfg = Store(path=os.path.join(d, "c.json"))
+    cfg.set("context_budget", 6000)
+    hist = []
+    for i in range(12):
+        hist.append({"role": "user", "content": "问题%d" % i})
+        hist.append({"role": "assistant", "content": "回答%d" % i})
+    older, tail = context.fold(hist, 4)
+    ck("context.fold", len(tail) == 4 and tail[0]["role"] == "user" and len(older) == 20)
+    ck("context.chars", context.chars(hist) == sum(len(m["content"]) for m in hist))
+    ck("context.budget", context.budget(cfg) == 6000)
+    ck("context.block", "摘要" in context.block("做过 A", 3) and "3" in context.block("做过 A", 3))
+    sid = "t" + str(int(time.time()))
+    ck("context.save", context.save_digest(sid, "摘要内容") and context.load_digest(sid) == "摘要内容")
+    context.clear_digest(sid)
+    ck("context.clear", context.load_digest(sid) == "")
+    ck("context.summary_msgs", "用户：" in context.summary_messages(hist)[1]["content"])
+
+
+def test_commands():
+    ck("cmd.parse", commands.parse("/mode 自动")["cmd"] == "mode")
+    ck("cmd.alias", commands.parse("/h")["cmd"] == "help")
+    ck("cmd.none", commands.parse("你好") is None and commands.parse("/") is None)
+    ck("cmd.mode", commands.mode_value("放开") == "yolo" and commands.mode_value("x") is None)
+    ck("cmd.plan", commands.plan_value("开") is True and commands.plan_value("关") is False)
+    ck("cmd.help", "/compact" in commands.help_text() and "/undo" in commands.help_text())
+    ck("cmd.tools", "fs_tree" in commands.tools_text(tools))
+
+
+def test_toolparse():
+    ck("toolparse.fence", (toolparse.parse('```json\n{"tool":"fs_list","args":{}}\n```') or {}).get("tool") == "fs_list")
+    cut = '{"tool":"ask_user","args":{"title":"选","questions":[{"question":"去哪","options":[{"label":"A","desc":"本地'
+    obj = toolparse.salvage(cut)
+    ck("toolparse.salvage", isinstance(obj, dict) and obj.get("tool") == "ask_user", obj)
+    ck("toolparse.none", toolparse.parse("直接回答") is None)
+    ck("toolparse.multi", len(toolparse.calls('```json\n{"tool":"fs_list","args":{}}\n```\n```json\n{"tool":"sys_info","args":{}}\n```')) == 2)
+
+
+def test_plan_store():
+    plan.save([{"text": "甲", "status": "doing"}], "s1")
+    ck("plan.store", plan.load("s1")[0]["text"] == "甲" and plan.load("s2") == [])
+    plan.forget()
+    ck("plan.forget", plan.load("s1") == [])
+
+
+def test_memory_rank():
+    from core.memory import Memory
+    d = tempfile.mkdtemp()
+    mem = Memory(path=os.path.join(d, "m.json"))
+    hot = mem.add("常用命令", ["工具"], "user")
+    for i in range(5):
+        mem.add("琐事%d" % i, [], "agent")
+    mem.data["facts"][1]["hits"] = 9
+    hot["hits"] = 20
+    from core.memory import _keep_score
+    ck("memory.score", _keep_score(hot) > _keep_score(mem.data["facts"][1]))
+
+
 def main():
     test_config()
     test_sessions()
@@ -214,6 +326,14 @@ def main():
     test_prompts()
     test_memory()
     test_dedupe_parse()
+    test_workspace()
+    test_encoding()
+    test_undo()
+    test_context()
+    test_commands()
+    test_toolparse()
+    test_plan_store()
+    test_memory_rank()
     print("\n失败 %d 项" % len(FAILS))
     if FAILS:
         print("失败项：" + ", ".join(FAILS))

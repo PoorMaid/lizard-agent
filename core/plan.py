@@ -1,3 +1,8 @@
+import json
+import os
+
+from .config import ROOT
+
 STATUS = ("pending", "doing", "done", "blocked")
 ICON = {"pending": "○", "doing": "▶", "done": "✓", "blocked": "!"}
 MAX_ITEMS = 20
@@ -42,3 +47,36 @@ def payload_for_model(items):
     s = stats(items)
     tail = "全部完成，可以直接收尾。" if s["total"] and s["done"] == s["total"] else "继续推进未完成的项，完成一项就更新一次状态。"
     return "计划板已更新（%d/%d）。%s\n%s" % (s["done"], s["total"], tail, render(items))
+
+
+def path():
+    return os.path.join(ROOT, "plan.json")
+
+
+def load(session_id=""):
+    try:
+        with open(path(), "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except Exception:
+        return []
+    if session_id and raw.get("session") and raw.get("session") != session_id:
+        return []
+    return normalize({"items": raw.get("items") or []})
+
+
+def save(items, session_id=""):
+    try:
+        tmp = path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"session": session_id or "", "items": normalize({"items": items})}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path())
+        return True
+    except Exception:
+        return False
+
+
+def forget():
+    try:
+        os.remove(path())
+    except Exception:
+        pass

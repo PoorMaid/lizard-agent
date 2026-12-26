@@ -3,15 +3,14 @@ import re
 import threading
 import time
 
-from . import errors, plan, policy, project, prompts, providers, questions, tools
+from . import context, engines, errors, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
 from .logs import LOG
 from .memory import MEM
-from .runner import Cancel, Runner, limit_text, trim_messages
+from .runner import Cancel, limit_text, Runner, trim_messages
 
-FENCE_RE = re.compile(r"```(?:lizard|json|tool)?\s*(\{(?:.|\n)*?\})\s*```", re.I)
-RAW_RE = re.compile(r"\{\s*\"tool\"\s*:(?:.|\n)*?\}\s*$", re.I)
 OPT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:[A-Da-d]|\d)[\.\、\)]\s*\S", re.M)
 ASK_RE = re.compile(r"(请选择|选一个|选哪个|选项|要不要|哪种方案|下面哪个)")
+
 
 class IO(object):
     def __init__(self):
@@ -25,19 +24,27 @@ class IO(object):
         self.on_error = None
         self.on_retry = None
         self.on_usage = None
+        self.on_digest = None
+        self.on_failover = None
         self.approve = None
         self.ask = None
         self.plan = None
 
 
 class Agent(object):
-    def __init__(self, cfg, history=None, io=None, runner=None):
+    def __init__(self, cfg, history=None, io=None, runner=None, session_id=""):
         self.cfg = cfg
         self.io = io or IO()
         self.history = list(history or [])
         self.runner = runner or Runner(cfg)
         self.cancel = Cancel()
         self.lock = threading.Lock()
+        self.session_id = session_id or ""
+        self.digest = context.load_digest(self.session_id) if self.session_id else ""
+        self.provider = None
+        self.opts = cfg
+        self._switched = False
+        self._asked = 0
 
     def stop(self):
         self.cancel.set()
@@ -52,30 +59,99 @@ class Agent(object):
             rules = ""
         return prompts.agent_system(tools.tool_doc(), mem_block, rules)
 
+    def _note(self, title, detail="", ok=True):
+        if self.io.on_step:
+            self.io.on_step({"kind": "note", "title": title, "detail": detail, "ok": ok})
+
+    def _compact(self, older, prev):
+        if self.cancel.is_set() or not older:
+            return ""
+        try:
+            res = self.runner.call(self.provider, context.summary_messages(older, prev), opts=self.opts, cancel=self.cancel)
+            text = (res.text or "").strip()
+            if text and not toolparse.parse(text):
+                return text[:1600]
+        except Exception as e:
+            LOG.warn("agent", "压缩失败：%s" % e)
+        return ""
+
+    def _try_failover(self, err):
+        if self._switched:
+            return False
+        if not bool(self.cfg.get("auto_failover", True)):
+            return False
+        if (self.cfg.get("provider") or "").lower() in ("custom", "inject"):
+            return False
+        cur = (self.cfg.get("provider") or "").lower()
+        try:
+            for it in engines.chain(self.cfg):
+                if it.get("id") == cur:
+                    continue
+                prov, view = engines.make(it["id"], self.cfg, it["model"])
+                self.provider = prov
+                self.opts = view
+                self._switched = True
+                LOG.warn("agent", "主线失败，换到 %s：%s" % (it["id"], str(err)[:120]))
+                self._note("主线不稳，已自动换线到 %s" % engines.label_of(it["id"]), str(err)[:200])
+                if self.io.on_failover:
+                    try:
+                        self.io.on_failover(it["id"])
+                    except Exception:
+                        pass
+                return True
+        except Exception as e:
+            LOG.warn("agent", "换线失败：%s" % e)
+        return False
+
     def run_turn(self, user_text, attachments=None):
         c = self.io
         try:
-            provider = providers.build(self.cfg)
+            self.provider = providers.build(self.cfg)
         except Exception as e:
             if c.on_error:
                 c.on_error("引擎初始化失败：%s" % e)
             return
+        self.opts = self.cfg
         max_chars = self.cfg.get_int("max_input_chars", 24000, 2000, 200000)
         text, cut = limit_text(user_text, max_chars)
-        if cut and c.on_step:
-            c.on_step({"kind": "note", "title": "输入超长已截断", "detail": "超过 %d 字符" % max_chars, "ok": True})
+        if cut:
+            self._note("输入超长已截断", "超过 %d 字符" % max_chars)
         if attachments:
             extra = []
             for item in attachments:
                 extra.append("【附件 %s】\n%s" % (item.get("name") or "文件", (item.get("text") or "")[:8000]))
             text = text + "\n\n" + "\n\n".join(extra)
+
+        budget = context.budget(self.cfg)
+        if not self.digest and self.session_id:
+            self.digest = context.load_digest(self.session_id)
+        older, tail = context.fold(self.history[-self.cfg.get_int("max_history", 30, 2, 200):], context.KEEP_TAIL)
+        total_chars = context.chars(older) + context.chars(tail)
+        if older and (total_chars + len(self.digest)) > budget:
+            merged = self._compact(older, self.digest)
+            if merged:
+                self.digest = merged
+                if self.session_id:
+                    context.save_digest(self.session_id, merged)
+                if c.on_digest:
+                    c.on_digest({"session": self.session_id, "text": merged, "folded": len(older)})
+                self._note("更早的对话已压成摘要（%d 条 → %d 字）" % (len(older), len(merged)), merged[:300])
+            else:
+                self._note("摘要没做成，改为丢弃更早消息", "上下文超出预算 %d 字" % budget, False)
+
         messages = [{"role": "system", "content": self.system_prompt(user_text)}]
-        for m in self.history[-self.cfg.get_int("max_history", 30, 2, 200):]:
+        if self.digest:
+            messages.append({"role": "system", "content": context.block(self.digest, len(older))})
+        tail = context.dedupe(tail)
+        tail, dropped_tail = context.fit(tail, max(1500, budget - len(self.digest) - 2600))
+        if dropped_tail:
+            self._note("最近几条太长，只带了最后 %d 条" % len(tail), "更早的已进摘要或丢弃", True)
+        for m in tail:
             messages.append({"role": m.get("role", "user"), "content": m.get("content", "")})
         messages.append({"role": "user", "content": text})
-        messages, trimmed = trim_messages(messages, max_chars)
-        if trimmed and c.on_step:
-            c.on_step({"kind": "note", "title": "上下文裁剪", "detail": "超出长度限制，已丢弃较早消息", "ok": True})
+        messages, trimmed = trim_messages(messages, budget)
+        if trimmed:
+            self._note("上下文裁剪", "超出 %d 字，已丢弃较早消息；可用 /compact 先压成摘要" % budget)
 
         max_steps = self.cfg.get_int("max_steps", 8, 1, 30)
         final_text = ""
@@ -115,12 +191,15 @@ class Agent(object):
 
             t0 = time.time()
             if c.on_step:
-                c.on_step({"kind": "llm", "title": "第 %d 步 · 模型思考" % (step + 1), "detail": "provider=%s model=%s" % (provider.key, self.cfg.get("model")), "ok": True})
+                label = (self.provider.name or self.provider.key) if getattr(self.provider, "name", "") else self.provider.key
+                c.on_step({"kind": "llm", "title": "第 %d 步 · 模型思考" % (step + 1), "detail": "%s · model=%s" % (label, self.opts.get("model")), "ok": True})
             try:
-                res = self.runner.call(provider, messages, on_delta=on_delta, cancel=self.cancel, on_retry=on_retry)
+                res = self.runner.call(self.provider, messages, on_delta=on_delta, cancel=self.cancel, on_retry=on_retry, opts=self.opts)
             except providers.ProviderError as e:
                 if c.on_stream_reset:
                     c.on_stream_reset()
+                if self._try_failover(e):
+                    continue
                 info = errors.humanize(e)
                 if c.on_error:
                     c.on_error("%s：%s\n%s" % (info["title"], info["detail"], info["hint"]))
@@ -137,8 +216,7 @@ class Agent(object):
                     c.on_stream_reset()
                 messages.append({"role": "assistant", "content": raw.strip()[:2000]})
                 messages.append({"role": "user", "content": "【格式纠正】上面这个围栏块不是合法 JSON（可能被截断或缺引号）。要么重新输出一个完整合法的工具块，要么直接用中文给答案，二选一。"})
-                if c.on_step:
-                    c.on_step({"kind": "note", "title": "工具块 JSON 不合法，已要求重发", "detail": raw.strip()[:200], "ok": False})
+                self._note("工具块 JSON 不合法，已要求重发", raw.strip()[:200], False)
                 continue
             if call is None and fixes < 2 and self._looks_like_mcq(raw):
                 fixes += 1
@@ -146,8 +224,7 @@ class Agent(object):
                     c.on_stream_reset()
                 messages.append({"role": "assistant", "content": raw.strip()})
                 messages.append({"role": "user", "content": "【格式纠正】不要把选项写成正文。这是一次选择题，要用 ask_user 工具块：{\"tool\":\"ask_user\",\"args\":{\"title\":\"…\",\"questions\":[{\"question\":\"…\",\"options\":[{\"label\":\"…\",\"desc\":\"…\"}]}]}}。现在只输出这个围栏块。"})
-                if c.on_step:
-                    c.on_step({"kind": "note", "title": "模型把选项写成了正文，已要求改用弹窗提问", "detail": raw.strip()[:200], "ok": True})
+                self._note("模型把选项写成了正文，已要求改用弹窗提问", raw.strip()[:200])
                 continue
             if call is None:
                 if state["mode"] != "text":
@@ -172,8 +249,7 @@ class Agent(object):
                 repeats += 1
                 obs = "这一步你刚做过，结果已经在上面。不要重复同样的调用：换参数、换工具，或直接给结论。"
                 ok = False
-                if c.on_step:
-                    c.on_step({"kind": "note", "title": "拦住重复调用 %s" % name, "detail": obs, "ok": False})
+                self._note("拦住重复调用 %s" % name, obs, False)
                 messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs)})
                 if repeats >= 3:
                     if c.on_error:
@@ -192,8 +268,7 @@ class Agent(object):
                     ok = not obs.startswith("（失败")
                     if c.on_tool_result:
                         c.on_tool_result({"tool": name, "ok": ok, "text": obs})
-                    if c.on_step:
-                        c.on_step({"kind": "tool", "title": "%s %s" % ("✓" if ok else "✗", name), "detail": obs[:1200], "ok": ok})
+                    self._note("%s %s" % ("✓" if ok else "✗", name), obs[:1200], ok)
                     messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs[:8000])})
                     continue
                 if policy.blocked_by_plan(self.cfg, name, meta):
@@ -205,26 +280,26 @@ class Agent(object):
                     ok = False
                     obs = "用户拒绝执行 %s，请换不需要这个动作的方案，或先问用户" % name
                 else:
-                    out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
+                    with workspace.scope(project.workdir(self.cfg)):
+                        out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
                     ok = bool(out.get("ok"))
                     obs = out.get("text") or ""
             if c.on_tool_result:
                 c.on_tool_result({"tool": name, "ok": ok, "text": obs})
-            if c.on_step:
-                c.on_step({"kind": "tool", "title": "%s %s" % ("✓" if ok else "✗", name or "未命名"), "detail": obs[:1200], "ok": ok})
+            self._note("%s %s" % ("✓" if ok else "✗", name or "未命名"), obs[:1200], ok)
             messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs[:8000])})
             if step == max_steps - 1:
-                tail = self._wrap_up(provider, messages, max_steps)
-                if tail:
+                tail_text = self._wrap_up(messages, max_steps)
+                if tail_text:
                     if c.on_stream_reset:
                         c.on_stream_reset()
                     if c.on_final:
-                        c.on_final(tail)
-                    self._persist(user_text, tail)
-                    self._remember(user_text, tail)
+                        c.on_final(tail_text)
+                    self._persist(user_text, tail_text)
+                    self._remember(user_text, tail_text)
                 elif c.on_error:
                     c.on_error("已达到最大步数 %d，先停在这里。可在设置里调大「最大步数」。" % max_steps)
-                self._remember(user_text, tail or "")
+                self._remember(user_text, tail_text or "")
                 return
 
         if final_text:
@@ -233,51 +308,10 @@ class Agent(object):
             self._persist(user_text, final_text)
             self._remember(user_text, final_text)
         if c.on_usage:
-            c.on_usage(dict(self.runner.usage))
-
-    def _salvage_json(self, txt):
-        cands = [txt]
-        cur = txt
-        for _ in range(60):
-            cut = max(cur.rfind(","), cur.rfind("{"), cur.rfind("["))
-            if cut <= 0:
-                break
-            cur = cur[:cut]
-            cands.append(cur)
-        for c in cands:
-            try:
-                return json.loads(self._close_json(c))
-            except Exception:
-                continue
-        return None
-
-    def _close_json(self, txt):
-        stack = []
-        instr = False
-        esc = False
-        for ch in txt:
-            if instr:
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif ch == '"':
-                    instr = False
-                continue
-            if ch == '"':
-                instr = True
-            elif ch in "{[":
-                stack.append("}" if ch == "{" else "]")
-            elif ch in "}]" and stack:
-                stack.pop()
-        out = txt
-        if instr:
-            out += '"'
-        out = out.rstrip().rstrip(",")
-        while out.endswith(":") or out.endswith(",{"):
-            out = out[:-1].rstrip().rstrip(",")
-        out += "".join(reversed(stack))
-        return out
+            usage = dict(self.runner.usage)
+            usage["context_chars"] = context.chars(messages)
+            usage["digest"] = bool(self.digest)
+            c.on_usage(usage)
 
     def _looks_like_mcq(self, text):
         t = text or ""
@@ -286,17 +320,16 @@ class Agent(object):
         marks = len(OPT_RE.findall(t))
         return marks >= 2 and bool(ASK_RE.search(t))
 
-    def _wrap_up(self, provider, messages, max_steps):
+    def _wrap_up(self, messages, max_steps):
         if self.cancel.is_set():
             return ""
         msgs = list(messages)
         msgs.append({"role": "user", "content": "步数到顶了（%d 步）。不要再调工具，直接用中文把目前掌握的结论、已完成的部分、还差什么讲清楚。" % max_steps})
         try:
-            res = self.runner.call(provider, msgs, on_delta=None, cancel=self.cancel, on_retry=None)
+            res = self.runner.call(self.provider, msgs, on_delta=None, cancel=self.cancel, on_retry=None, opts=self.opts)
             text = (getattr(res, "text", "") or "").strip()
             if text and not self._parse_tool(text):
-                if self.io.on_step:
-                    self.io.on_step({"kind": "note", "title": "步数到顶，已让模型收尾汇总", "detail": text[:300], "ok": True})
+                self._note("步数到顶，已让模型收尾汇总", text[:300])
                 return text
         except Exception as e:
             LOG.warn("agent", "收尾失败：%s" % e)
@@ -312,7 +345,7 @@ class Agent(object):
     def _special(self, name, args):
         c = self.io
         if name == "ask_user":
-            if getattr(self, "_asked", 0) >= 1:
+            if self._asked >= 1:
                 return "（不要再问）这一轮已经问过用户一次了。按已有选择继续；真要再问，就把问题写进最终回答里让用户回。"
             spec = questions.normalize(args)
             if not spec["questions"]:
@@ -323,7 +356,7 @@ class Agent(object):
                 res = c.ask(spec) or {}
             except Exception as e:
                 return "（失败）提问没弹出来：%s" % e
-            self._asked = getattr(self, "_asked", 0) + 1
+            self._asked += 1
             return questions.payload_for_model(spec, res.get("answers") or {}, bool(res.get("skipped")))
         if name == "plan_set":
             items = plan.normalize(args)
@@ -346,35 +379,13 @@ class Agent(object):
             return False
 
     def _parse_tool(self, text):
-        if not text:
-            return None
-        m = FENCE_RE.search(text)
-        cand = m.group(1) if m else None
-        if not cand:
-            m2 = RAW_RE.search(text.strip())
-            if m2:
-                cand = m2.group(0)
-        if not cand:
-            stripped = text.strip()
-            if stripped.startswith("```"):
-                body = stripped.split("\n", 1)[1] if "\n" in stripped else stripped[3:]
-                if body.rstrip().endswith("```"):
-                    body = body.rstrip()[:-3]
-                cand = body.strip()
-            elif stripped.startswith("{"):
-                cand = stripped
-        if not cand:
-            return None
-        obj = None
-        for text_try in (cand, cand.replace("\n", " "), self._close_json(cand), self._close_json(cand.replace("\n", " "))):
-            try:
-                obj = json.loads(text_try)
-                break
-            except Exception:
-                continue
-        if obj is None:
-            obj = self._salvage_json(cand)
-        return obj if isinstance(obj, dict) and obj.get("tool") else None
+        return toolparse.parse(text)
+
+    def _close_json(self, txt):
+        return toolparse.close_json(txt)
+
+    def _salvage_json(self, txt):
+        return toolparse.salvage(txt)
 
     def _persist(self, user_text, answer):
         self.history.append({"role": "user", "content": user_text})
@@ -386,6 +397,7 @@ class Agent(object):
         try:
             if "记住" in (user_text or "") and answer:
                 MEM.add(user_text.strip()[:500], ["用户要求"], "user")
-            MEM.add_summary((user_text or "").strip()[:120] + " → " + (answer or "").strip()[:200])
+            if len((answer or "").strip()) >= 40:
+                MEM.add_summary((user_text or "").strip()[:120] + " → " + (answer or "").strip()[:200], self.session_id)
         except Exception:
             pass

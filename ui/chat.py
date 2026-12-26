@@ -289,6 +289,7 @@ class Composer(tk.Frame):
         self.text = theme.text_widget(box, height=3, bg=theme.PANEL2)
         self.text.pack(side="left", fill="both", expand=True)
         self.text.bind("<Return>", self._on_return)
+        self.text.bind("<Control-Return>", lambda e: self.send_now())
         right = theme.frame(box, bg=theme.PANEL2)
         right.pack(side="right", fill="y", padx=(0, theme.px(8)), pady=theme.px(8))
         self.send_btn = theme.button(right, "发送", self.send_now, kind="primary")
@@ -302,6 +303,7 @@ class Composer(tk.Frame):
         self.retry_btn = theme.button(bar, "重试上次", self.retry_last, small=True)
         self.retry_btn.pack(side="left", padx=(theme.px(6), 0))
         self.retry_btn.configure(state="disabled")
+        theme.button(bar, "撤销改动", self.undo_now, small=True).pack(side="left", padx=(theme.px(6), 0))
         self.mode_btn = theme.button(bar, self._mode_text(), self.toggle_mode, small=True)
         self.mode_btn.pack(side="left", padx=(theme.px(6), 0))
         self.perm_btn = theme.button(bar, self._perm_text(), self.perm_now, small=True)
@@ -313,7 +315,7 @@ class Composer(tk.Frame):
         self.read_btn = theme.button(bar, self._read_text(), self.read_now, small=True)
         self.read_btn.pack(side="left", padx=(theme.px(6), 0))
         theme.button(bar, "清空对话", self.clear_chat, small=True).pack(side="right")
-        theme.label(bar, "Enter 发送 · Shift+Enter 换行", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
+        theme.label(bar, "Enter 发送 · /help 看命令", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
         self.text.focus_set()
 
     def _on_return(self, e):
@@ -434,6 +436,9 @@ class Composer(tk.Frame):
 
     def retry_last(self):
         self.app.retry_last()
+
+    def undo_now(self):
+        self.app.undo_file("1")
 
     def set_busy(self, busy):
         self.send_btn.configure(state="disabled" if busy else "normal")

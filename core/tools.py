@@ -9,13 +9,45 @@ import time
 
 import requests
 
-from . import diff, screen
+from . import diff, screen, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
 from .providers import UA, short_err
 
 IS_WIN = os.name == "nt"
+
+
+def _abs(path, default=""):
+    return workspace.resolve(path, default)
+
+
+ENCODINGS = ("utf-8-sig", "utf-8", "gb18030")
+
+
+def _read_text(path, limit_bytes=0):
+    with open(path, "rb") as f:
+        raw = f.read(limit_bytes) if limit_bytes else f.read()
+    for enc in ENCODINGS:
+        try:
+            return raw.decode(enc), enc
+        except Exception:
+            continue
+    return raw.decode("utf-8", errors="replace"), "utf-8"
+
+
+def _write_text(path, text, enc="utf-8"):
+    enc = enc if enc in ENCODINGS else "utf-8"
+    with open(path, "w", encoding=enc, newline="") as f:
+        f.write(text)
+
+
+def _sniff(path):
+    try:
+        _txt, enc = _read_text(path, 262144)
+        return enc
+    except Exception:
+        return "utf-8"
 
 
 def _shell_cmd(cmd):
@@ -51,7 +83,7 @@ def _fmt_size(n):
 
 
 def fs_list(path="."):
-    p = os.path.expandvars(os.path.expanduser(path or "."))
+    p = _abs(path, ".")
     if not os.path.exists(p):
         return {"ok": False, "text": "路径不存在：%s" % p}
     if os.path.isfile(p):
@@ -77,43 +109,51 @@ def fs_list(path="."):
 
 
 def fs_read(path, offset=0, limit=200):
-    p = os.path.expandvars(os.path.expanduser(path or ""))
+    p = _abs(path)
     if not os.path.isfile(p):
         return {"ok": False, "text": "文件不存在：%s" % p}
     try:
-        with open(p, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
+        body, enc = _read_text(p)
+        lines = body.splitlines(True)
     except Exception as e:
         return {"ok": False, "text": "读取失败：" + short_err(e)}
     offset = max(0, int(offset or 0))
     limit = max(1, min(2000, int(limit or 200)))
     chunk = lines[offset:offset + limit]
-    body = "".join("%5d| %s" % (i + offset + 1, ln.rstrip("\n")[:400] + "\n") for i, ln in enumerate(chunk))
+    body = "".join("%5d| %s" % (i + offset + 1, ln.rstrip("\r\n")[:400] + "\n") for i, ln in enumerate(chunk))
     if offset + limit < len(lines):
         tail = "\n[cursor %d/%d 行，下一段用 offset=%d]" % (offset + limit, len(lines), offset + limit)
     else:
         tail = "\n[已到末尾，共 %d 行]" % len(lines)
-    return {"ok": True, "text": "文件 %s（%d 行）\n%s%s" % (p, len(lines), body, tail)}
+    note_enc = "" if enc == "utf-8" else "，编码 %s" % enc
+    return {"ok": True, "text": "文件 %s（%d 行%s）\n%s%s" % (p, len(lines), note_enc, body, tail)}
 
 
 def fs_write(path, content, mode="append"):
-    p = os.path.expandvars(os.path.expanduser(path or ""))
+    p = _abs(path)
+    if os.path.isdir(p):
+        return {"ok": False, "text": "这是个目录，不能写：%s" % p}
     d = os.path.dirname(p)
     if d and not os.path.isdir(d):
         try:
             os.makedirs(d, exist_ok=True)
         except Exception as e:
             return {"ok": False, "text": "建目录失败：" + short_err(e)}
+    undo.snap(p, "fs_write")
     try:
-        with open(p, "w" if mode == "overwrite" else "a", encoding="utf-8") as f:
-            f.write(content or "")
-        return {"ok": True, "text": "%s %s（%d 字符）" % ("已覆盖" if mode == "overwrite" else "已追加", p, len(content or ""))}
+        if mode == "overwrite" or not os.path.isfile(p):
+            _write_text(p, content or "", "utf-8")
+        else:
+            enc = _sniff(p)
+            with open(p, "a", encoding=enc, newline="") as f:
+                f.write(content or "")
+        return {"ok": True, "text": "%s %s（%d 字符，可 /undo 撤销）" % ("已覆盖" if mode == "overwrite" else "已追加", p, len(content or ""))}
     except Exception as e:
         return {"ok": False, "text": "写入失败：" + short_err(e)}
 
 
 def fs_search(root, pattern, glob="*", max_hits=60):
-    r = os.path.expandvars(os.path.expanduser(root or "."))
+    r = _abs(root, ".")
     if not os.path.isdir(r):
         return {"ok": False, "text": "目录不存在：%s" % r}
     try:
@@ -138,12 +178,12 @@ def fs_search(root, pattern, glob="*", max_hits=60):
             if scanned > 4000:
                 break
             try:
-                with open(full, "r", encoding="utf-8", errors="ignore") as f:
-                    for i, line in enumerate(f, 1):
-                        if rx.search(line):
-                            hits.append("%s:%d: %s" % (full, i, line.strip()[:200]))
-                            if len(hits) >= max_hits:
-                                break
+                body, _enc = _read_text(full)
+                for i, line in enumerate(body.splitlines(), 1):
+                    if rx.search(line):
+                        hits.append("%s:%d: %s" % (full, i, line.strip()[:200]))
+                        if len(hits) >= max_hits:
+                            break
             except Exception:
                 continue
             if len(hits) >= max_hits:
@@ -154,7 +194,8 @@ def fs_search(root, pattern, glob="*", max_hits=60):
 
 
 def sh_run(command, cwd="", timeout=90):
-    cwd = os.path.expandvars(os.path.expanduser(cwd or "")) or None
+    cwd = _abs(cwd) if (cwd or "").strip() else (workspace.workdir() or None)
+    cwd = cwd if cwd and os.path.isdir(cwd) else None
     t0 = time.time()
     try:
         p = subprocess.run(_shell_cmd(command), cwd=cwd, capture_output=True, timeout=max(5, int(timeout or 90)))
@@ -289,7 +330,7 @@ def img_gen(prompt="", width=1024, height=1024, name=""):
 
 
 def fs_mkdir(path):
-    p = os.path.expandvars(os.path.expanduser(path or ""))
+    p = _abs(path)
     if not p:
         return {"ok": False, "text": "要给目录路径"}
     try:
@@ -300,7 +341,7 @@ def fs_mkdir(path):
 
 
 def doc_read(path, max_chars=20000):
-    p = os.path.expandvars(os.path.expanduser(path or ""))
+    p = _abs(path)
     if not os.path.isfile(p):
         return {"ok": False, "text": "文件不存在：%s" % p}
     low = p.lower()
@@ -345,7 +386,7 @@ def doc_read(path, max_chars=20000):
 
 
 def fs_edit(path, old, new, count=1):
-    p = os.path.expandvars(os.path.expanduser(path or ""))
+    p = _abs(path)
     if not os.path.isfile(p):
         return {"ok": False, "text": "文件不存在：%s" % p}
     old = old if old is not None else ""
@@ -353,8 +394,7 @@ def fs_edit(path, old, new, count=1):
     if not old:
         return {"ok": False, "text": "要给出 old（被替换的原文），否则请用 fs_write"}
     try:
-        with open(p, "r", encoding="utf-8", errors="ignore") as f:
-            text = f.read()
+        text, enc = _read_text(p)
     except Exception as e:
         return {"ok": False, "text": "读文件失败：" + short_err(e)}
     hits = text.count(old)
@@ -365,9 +405,9 @@ def fs_edit(path, old, new, count=1):
     except Exception:
         n = 1
     replaced = text.replace(old, new, n if count else -1)
+    undo.snap(p, "fs_edit")
     try:
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(replaced)
+        _write_text(p, replaced, enc)
     except Exception as e:
         return {"ok": False, "text": "写回失败：" + short_err(e)}
     add, rm = diff.summary(text, replaced)
@@ -402,12 +442,111 @@ def second_opinion(question, engine="", cfg=None):
     return {"ok": False, "text": "别的引擎都没答上来（%s）。可以稍后再试，或直接用你自己的判断。" % "；".join(errs)}
 
 
+def fs_exists(path=""):
+    p = _abs(path)
+    if not os.path.exists(p):
+        parent = os.path.dirname(p)
+        hint = ""
+        if parent and os.path.isdir(parent):
+            try:
+                near = [n for n in os.listdir(parent) if os.path.splitext(n)[0].lower().startswith(os.path.splitext(os.path.basename(p))[0].lower()[:4])][:6]
+            except Exception:
+                near = []
+            if near:
+                hint = "\n同目录相近的名字：" + "、".join(near)
+        return {"ok": False, "text": "不存在：%s%s" % (p, hint)}
+    if os.path.isdir(p):
+        try:
+            n = len(os.listdir(p))
+        except Exception:
+            n = -1
+        return {"ok": True, "text": "是目录：%s（%s 项）" % (p, n if n >= 0 else "?")}
+    st = os.stat(p)
+    return {"ok": True, "text": "是文件：%s（%s，改于 %s）" % (p, _fmt_size(st.st_size), time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))}
+
+
+def fs_tree(path=".", depth=2, max_items=400):
+    p = _abs(path, ".")
+    if not os.path.isdir(p):
+        return {"ok": False, "text": "目录不存在：%s" % p}
+    depth = max(1, min(6, int(depth or 2)))
+    max_items = max(20, min(2000, int(max_items or 400)))
+    skip = {".git", "node_modules", "__pycache__", ".venv", "venv", "build", "dist", ".idea", ".vs"}
+    rows = [p]
+    count = 0
+    truncated = False
+
+    def walk(base, level):
+        nonlocal count, truncated
+        if level > depth or truncated:
+            return
+        try:
+            entries = sorted(os.scandir(base), key=lambda e: (not e.is_dir(), e.name.lower()))
+        except Exception:
+            return
+        total = len(entries)
+        shown = 0
+        for e in entries:
+            if count >= max_items:
+                truncated = True
+                return
+            try:
+                isdir = e.is_dir()
+            except Exception:
+                continue
+            if isdir and e.name in skip:
+                rows.append("%s[跳过] %s/" % ("  " * level, e.name))
+                continue
+            if isdir:
+                rows.append("%s%s/" % ("  " * level, e.name))
+            else:
+                try:
+                    size = _fmt_size(e.stat().st_size)
+                except Exception:
+                    size = "?"
+                rows.append("%s%s  %s" % ("  " * level, e.name, size))
+            count += 1
+            shown += 1
+            if isdir and level < depth:
+                walk(e.path, level + 1)
+        if shown < total:
+            rows.append("%s…还有 %d 项没列出" % ("  " * level, total - shown))
+
+    walk(p, 1)
+    if truncated:
+        rows.append("…超过 %d 项已截断，用 fs_list 看具体子目录" % max_items)
+    return {"ok": True, "text": "目录树 %s（深度 %d）\n%s" % (p, depth, "\n".join(rows[:max_items + 40]))}
+
+
+def log_find(pattern="", n=80):
+    import re as _re
+    lines = LOG.read_file(4000)
+    if not (pattern or "").strip():
+        body = lines[-int(n or 80):]
+        return {"ok": True, "text": "最近 %d 行日志：\n%s" % (len(body), "\n".join(body))}
+    try:
+        rx = _re.compile(pattern, _re.I)
+    except Exception as e:
+        return {"ok": False, "text": "正则无效：%s" % e}
+    hits = [ln for ln in lines if rx.search(ln)]
+    body = hits[-int(n or 80):]
+    return {"ok": True, "text": "日志命中 %d 行（显示最后 %d 行）：\n%s" % (len(hits), len(body), "\n".join(body) if body else "（没有命中）")}
+
+
+def delegate(task, engine="", cfg=None):
+    from . import subagent
+    res = subagent.run(task, cfg, engine=engine)
+    return {"ok": bool(res.get("ok")), "text": res.get("text") or ""}
+
+
 TOOLS = {
     "fs_list": {"desc": "列出目录内容，参数 path", "risky": False, "fn": fs_list, "args": "path"},
     "fs_read": {"desc": "分段读文件，参数 path, offset(0开始), limit(行数)", "risky": False, "fn": fs_read, "args": "path, offset, limit"},
     "fs_write": {"desc": "写文件，参数 path, content, mode(append|overwrite)", "risky": True, "fn": fs_write, "args": "path, content, mode"},
     "fs_edit": {"desc": "精确替换文件里的一段原文（比整篇重写安全），参数 path, old, new, count=1", "risky": True, "fn": fs_edit, "args": "path, old, new, count"},
     "fs_search": {"desc": "按正则搜目录文本，参数 root, pattern, glob", "risky": False, "fn": fs_search, "args": "root, pattern, glob"},
+    "fs_tree": {"desc": "一次看完整目录树（比逐个 fs_list 省步骤），参数 path, depth=2, max_items", "risky": False, "fn": fs_tree, "args": "path, depth, max_items"},
+    "fs_exists": {"desc": "查一个路径在不在、是文件还是目录，参数 path", "risky": False, "fn": fs_exists, "args": "path"},
     "fs_mkdir": {"desc": "新建目录（含多级），参数 path", "risky": False, "fn": fs_mkdir, "args": "path"},
     "doc_read": {"desc": "读 Word(.docx) 或 PDF 的正文，参数 path, max_chars", "risky": False, "fn": doc_read, "args": "path, max_chars"},
     "sh_run": {"desc": "执行系统命令，参数 command, cwd, timeout", "risky": True, "fn": sh_run, "args": "command, cwd, timeout"},
@@ -417,6 +556,7 @@ TOOLS = {
     "web_get": {"desc": "抓网页正文，参数 url, max_chars", "risky": False, "fn": web_get, "args": "url, max_chars"},
     "app_open": {"desc": "打开文件/程序/网址，参数 target", "risky": True, "fn": app_open, "args": "target"},
     "log_tail": {"desc": "看运行日志，参数 n", "risky": False, "fn": log_tail, "args": "n"},
+    "log_find": {"desc": "按关键词/正则查日志，参数 pattern, n", "risky": False, "fn": log_find, "args": "pattern, n"},
     "sys_info": {"desc": "看本机与软件环境", "risky": False, "fn": sys_info, "args": ""},
     "memory_add": {"desc": "写一条长期记忆，参数 text, tags", "risky": False, "fn": lambda text="", tags=None: {"ok": True, "text": "已记住：" + (MEM.add(text, tags, "agent") or {}).get("text", "")}, "args": "text, tags"},
     "memory_search": {"desc": "检索长期记忆，参数 query", "risky": False, "fn": lambda query="": {"ok": True, "text": MEM.render(query, 8) or "（没有相关记忆）"}, "args": "query"},
@@ -427,6 +567,7 @@ TOOLS = {
     "ask_user": {"desc": "弹出选择题问用户（自己写标题和选项文字），参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
     "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items"},
     "second_opinion": {"desc": "问另一个 AI 引擎要第二意见，参数 question, engine(可选)", "risky": False, "fn": second_opinion, "args": "question, engine"},
+    "delegate": {"desc": "派一个只读子代理去独立查资料/读文件（不占主对话上下文），参数 task, engine(可选)", "risky": False, "fn": delegate, "args": "task, engine"},
 }
 
 
@@ -446,7 +587,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name == "second_opinion":
+    if name in ("second_opinion", "delegate"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -460,7 +601,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "second_opinion", "delegate"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

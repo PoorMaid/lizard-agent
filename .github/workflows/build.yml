@@ -30,6 +30,7 @@ jobs:
         run: |
           python tests/unit.py
           python tests/flow.py
+          python tests/loop.py
 
       - name: build
         run: |

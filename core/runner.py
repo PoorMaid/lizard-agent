@@ -51,7 +51,7 @@ class Runner(object):
         self.limiter = SHARED_LIMITER
         self.usage = {"calls": 0, "fails": 0, "retries": 0, "prompt_chars": 0, "reply_chars": 0, "seconds": 0.0}
 
-    def call(self, provider, messages, on_delta=None, cancel=None, on_retry=None):
+    def call(self, provider, messages, on_delta=None, cancel=None, on_retry=None, opts=None):
         retries = self.cfg.get_int("retries", 2, 0, 6)
         attempt = 0
         last = None
@@ -62,7 +62,7 @@ class Runner(object):
             self.limiter.mark()
             t0 = time.time()
             try:
-                res = provider.chat(messages, self.cfg, on_delta=on_delta, cancel=cancel)
+                res = provider.chat(messages, opts or self.cfg, on_delta=on_delta, cancel=cancel)
                 self.usage["calls"] += 1
                 self.usage["seconds"] += time.time() - t0
                 self.usage["prompt_chars"] += sum(len(m.get("content") or "") for m in messages)
@@ -100,16 +100,26 @@ class Runner(object):
 
 
 def trim_messages(messages, max_chars):
-    total = sum(len(m.get("content") or "") for m in messages)
+    messages = list(messages or [])
+    total = sum(len(str(m.get("content") or "")) for m in messages)
     if total <= max_chars:
         return messages, False
-    head = messages[:1]
-    body = messages[1:]
+    keep = []
+    idx = 0
+    while idx < len(messages) and messages[idx].get("role") == "system" and idx < 4:
+        keep.append(messages[idx])
+        idx += 1
+    body = messages[idx:]
+    total = sum(len(str(m.get("content") or "")) for m in keep) + sum(len(str(m.get("content") or "")) for m in body)
+    dropped = 0
     while body and total > max_chars:
-        dropped = body.pop(0)
-        total -= len(dropped.get("content") or "")
-    note = {"role": "system", "content": "【上下文已裁剪：更早的对话被移除以适配长度限制】"}
-    return head + [note] + body, True
+        gone = body.pop(0)
+        total -= len(str(gone.get("content") or ""))
+        dropped += 1
+    if not dropped:
+        return messages, False
+    note = {"role": "system", "content": "【上下文已裁剪：更早的 %d 条对话被移除，可用 /compact 先压成摘要】" % dropped}
+    return keep + [note] + body, True
 
 
 def limit_text(text, max_chars):

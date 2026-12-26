@@ -9,7 +9,9 @@ from core.agent import Agent, IO
 from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
-from core import asr
+from core import asr, commands, context
+from core import tools as toolmod
+from core import undo as undolib
 from core import voice as voicelib
 from core.memory import MEM
 from core import policy as policy
@@ -25,6 +27,13 @@ from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
 from .tutorial import Tutorial
+
+def _k(n):
+    n = int(n or 0)
+    if n >= 10000:
+        return "%.1fk" % (n / 1000.0)
+    return str(n)
+
 
 PROVIDER_LABEL = {"pollinations": "Pollinations 免登录", "custom": "OpenAI 兼容", "inject": "网页注入"}
 
@@ -172,7 +181,9 @@ class App(tk.Tk):
         mode = "编队" if (self.cfg.get("mode") or "solo").lower() == "fleet" else "单脑"
         act = len(self.tasks.active())
         perm = policy.describe(self.cfg)
-        self.status_lbl.configure(text="%s · %s · 调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条 · 后台 %d" % (mode, perm, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all()), act))
+        ctx_chars = context.chars(self.history)
+        bud = context.budget(self.cfg)
+        self.status_lbl.configure(text="%s · %s · 调用 %d · 重试 %d · %.1fs · 步骤 %d · 记忆 %d · 上下文 %s/%s 字 · 后台 %d" % (mode, perm, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all()), _k(ctx_chars), _k(bud), act))
 
     def toast(self, text, ms=2600):
         self.toast_lbl.configure(text=text)
@@ -285,6 +296,7 @@ class App(tk.Tk):
                 self.chat.end_assistant()
                 history.append({"role": "assistant", "content": text})
         self.history = history[-40:]
+        self.plan_panel.load_for(sid)
         self.toast("已载入会话")
 
     def new_session(self):
@@ -293,6 +305,7 @@ class App(tk.Tk):
             return
         self.session_id = None
         self.history = []
+        self.plan_panel.clear(keep_file=False)
         self.chat.clear()
         self.chat._welcome()
         self.steps.clear()
@@ -314,6 +327,10 @@ class App(tk.Tk):
             return
         self.chat.clear()
         self.history = []
+        if self.session_id:
+            context.clear_digest(self.session_id)
+        if self.agent is not None:
+            self.agent.digest = ""
 
     def attach_text(self, item):
         p = item.get("path")
@@ -334,6 +351,10 @@ class App(tk.Tk):
         return {"name": item.get("name"), "text": text}
 
     def send(self, text, files=None):
+        spec = commands.parse(text)
+        if spec:
+            self.command(spec)
+            return
         if self.busy:
             self.toast("上一个任务还在跑，点停止或等它完成")
             return
@@ -361,6 +382,7 @@ class App(tk.Tk):
         io.on_error = lambda t: self.q.put(("error", t))
         io.on_retry = lambda n, e, w: self.q.put(("retry", (n, e, w)))
         io.on_usage = lambda u: self.q.put(("usage", u))
+        io.on_digest = lambda d: self.q.put(("digest", d))
         io.approve = self.approve_blocking
         io.ask = self.ask_blocking
         io.plan = lambda items: self.q.put(("plan_update", items))
@@ -385,13 +407,141 @@ class App(tk.Tk):
 
             self.worker = self.tasks.spawn("send", work, exclusive=True)
             return
-        self.agent = Agent(self.cfg, history=self.history, io=io, runner=Runner(self.cfg))
+        self.agent = Agent(self.cfg, history=self.history, io=io, runner=Runner(self.cfg), session_id=self.session_id or "")
         agent = self.agent
 
         def work(cancel):
             agent.run_turn(text, attachments)
 
         self.worker = self.tasks.spawn("send", work, exclusive=True)
+
+    def command(self, spec):
+        name = spec.get("cmd")
+        arg = spec.get("arg") or ""
+        if name == "help":
+            self.chat.append_system(commands.help_text(self.cfg))
+        elif name == "tools":
+            self.chat.append_system(commands.tools_text(toolmod))
+        elif name == "mode":
+            v = commands.mode_value(arg)
+            if not v:
+                self.chat.append_system("用法：/mode 严格 | 自动 | 放开（现在：%s）" % policy.SHORT.get(policy.mode_of(self.cfg), "严格"))
+                return
+            self.cfg.set("approve_mode", v)
+            self.cfg.set("auto_approve", v == "yolo")
+            self.cfg.save()
+            self.composer.sync_policy()
+            self.update_status()
+            self.toast("权限：%s" % policy.LABEL.get(v, v))
+        elif name == "plan":
+            v = commands.plan_value(arg)
+            if v is None:
+                self.chat.append_system("用法：/plan 开 | 关（现在：%s）" % ("开" if policy.plan_mode(self.cfg) else "关"))
+                return
+            self.cfg.set("plan_mode", v)
+            self.cfg.save()
+            self.composer.sync_policy()
+            self.update_status()
+            self.toast("计划模式已%s" % ("开" if v else "关"))
+        elif name == "compact":
+            self.compact_now()
+        elif name == "undo":
+            self.undo_file(arg)
+        elif name == "new":
+            self.new_session()
+        elif name == "clear":
+            self.clear_chat()
+        elif name == "retry":
+            self.retry_last()
+        elif name == "stop":
+            self.stop()
+        elif name == "log":
+            self.nb.select(self.logs)
+            self.logs.refresh()
+        elif name == "mem":
+            self.mem.reload()
+            self.nb.select(self.mem)
+        elif name == "steps":
+            self.nb.select(self.steps)
+        elif name == "work":
+            self.nb.select(self.work)
+        elif name == "planboard":
+            self.nb.select(self.plan_panel)
+        elif name == "about":
+            try:
+                from lizard_agent import VERSION
+            except Exception:
+                VERSION = "?"
+            wd = (self.cfg.get("workdir") or "").strip() or "未设置（用当前目录）"
+            self.chat.append_system("蜥蜴AI Agent v%s\n线路：%s · 模型：%s\n工具：%d 个\n工作目录：%s\n上下文预算：%d 字（现在 %d 字）\n权限：%s" % (VERSION, self.cfg.get("provider"), self.cfg.get("model"), len(toolmod.TOOLS), wd, context.budget(self.cfg), context.chars(self.history), policy.describe(self.cfg)))
+        else:
+            self.chat.append_system("没有 /%s 这个命令，输入 /help 看清单" % name)
+
+    def compact_now(self):
+        if self.busy:
+            self.toast("先等当前任务跑完")
+            return
+        older, tail = context.fold(self.history, context.KEEP_TAIL)
+        if not older:
+            self.toast("现在对话很短，不用压缩")
+            return
+        if len(context.chars(older)) < 1200:
+            self.toast("更早的内容不多，压缩没意义")
+            return
+        sid = self.session_id or ""
+        prev = context.load_digest(sid) if sid else ""
+
+        def work(cancel):
+            from core import providers
+            try:
+                prov = providers.build(self.cfg)
+            except Exception as e:
+                self.q.put(("compact_done", {"ok": False, "text": "引擎初始化失败：%s" % e}))
+                return
+            runner = Runner(self.cfg)
+            try:
+                res = runner.call(prov, context.summary_messages(older, prev), cancel=cancel)
+                txt = (res.text or "").strip()
+            except Exception as e:
+                txt = ""
+                err = str(e)[:160]
+            else:
+                err = ""
+            if not txt:
+                self.q.put(("compact_done", {"ok": False, "text": "摘要没生成（%s）" % (err or "空回复")}))
+                return
+            if sid:
+                context.save_digest(sid, txt)
+            self.q.put(("compact_done", {"ok": True, "text": txt, "folded": len(older), "tail": tail}))
+
+        self.busy = True
+        self.composer.set_busy(True)
+        self.toast("正在把更早的对话压成摘要…")
+        self.tasks.spawn("compact", work)
+
+    def undo_file(self, arg=""):
+        n = 1
+        try:
+            n = max(1, min(20, int((arg or "1").strip())))
+        except Exception:
+            n = 1
+        if self.busy:
+            self.toast("先等当前任务跑完")
+            return
+        done = 0
+        for _ in range(n):
+            rec = undolib.last(1)
+            if not rec:
+                break
+            res = undolib.undo(rec[0])
+            self.chat.append_system(("已撤销：" if res.get("ok") else "撤销失败：") + (res.get("text") or ""))
+            if not res.get("ok"):
+                break
+            done += 1
+        if not done:
+            self.chat.append_system("没有可撤销的文件改动。AI 每次写文件前会自动留一份快照。")
+        else:
+            self.toast("已撤销 %d 处改动" % done)
 
     def ask_blocking(self, spec):
         evt = threading.Event()
@@ -615,6 +765,20 @@ class App(tk.Tk):
             self.chat.append_warn("第 %d 次重试：%s（等 %.0fs）" % (n, e, w))
         elif kind == "usage":
             self.update_status()
+        elif kind == "digest":
+            self.update_status()
+            self.chat.append_system("更早的对话已折叠成摘要（%d 条消息），接着聊不会丢关键信息" % (payload.get("folded") or 0))
+        elif kind == "compact_done":
+            self.busy = False
+            self.composer.set_busy(False)
+            if payload.get("ok"):
+                self.history = list(payload.get("tail") or [])
+                self.chat.append_system("已压缩 %d 条旧消息：\n%s" % (payload.get("folded") or 0, payload.get("text") or ""))
+                self.toast("压缩完成")
+            else:
+                self.chat.append_warn(payload.get("text") or "压缩失败")
+                self.toast("压缩失败")
+            self.update_status()
         elif kind == "ask":
             spec, evt, box = payload
 
@@ -656,6 +820,11 @@ class App(tk.Tk):
                 self.chat.stream_reset()
                 self.chat.append_error(ev.get("text") or "任务失败")
                 self.work.end_turn(False)
+            elif name == "compact":
+                self.busy = False
+                self.composer.set_busy(False)
+                self.chat.append_error("压缩失败：%s" % (ev.get("text") or "未知原因"))
+                self.update_status()
         elif typ == "task_done":
             self.tasks.cleanup()
             if name == "send":
