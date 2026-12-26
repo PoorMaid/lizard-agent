@@ -600,7 +600,6 @@ class Composer(tk.Frame):
         self.retry_btn.pack(side="left", padx=(theme.px(6), 0))
         self.retry_btn.configure(state="disabled")
         theme.button(row1, "撤销改动", self.undo_now, small=True).pack(side="left", padx=(theme.px(6), 0))
-        theme.label(row1, "Enter 发送 · Ctrl+Enter 换行", "tiny", fg=theme.DIM).pack(side="right")
         row2 = theme.frame(bar, bg=theme.PANEL)
         row2.pack(fill="x", pady=(theme.px(6), 0))
         self.mode_btn = theme.button(row2, self._mode_text(), self.toggle_mode, small=True)
