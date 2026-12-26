@@ -24,6 +24,7 @@ NAMES = {
     "skill": "本地技能：/skill 列表，/skill open 打开目录，/skill reload 刷新",
     "rule": "权限规则：/rule 列表，/rule add allow|ask|deny 工具 \"匹配\" [备注]，/rule del id",
     "hook": "事件钩子：/hook 列表，/hook add 事件 匹配 \"命令\"，/hook on|off|del id",
+    "checkpoint": "文件检查点：/checkpoint 列表，/checkpoint restore id 回滚，/checkpoint clear 清空",
     "update": "检查 GitHub 上的最新版本",
     "about": "版本与线路信息",
 }

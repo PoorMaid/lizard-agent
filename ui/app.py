@@ -12,6 +12,7 @@ from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
 from core import asr, capabilities, commands, context
+from core import checkpoints as cplib
 from core import hooks as hookslib
 from core import rules as ruleslib
 from core import skills as skillslib
@@ -34,6 +35,7 @@ from .sched import SchedPanel
 from .ext import ExtPanel
 from .skills import SkillsPanel
 from .policy import PolicyPanel
+from .checkpoints import CheckpointsPanel
 from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
@@ -162,6 +164,7 @@ class App(tk.Tk):
         self.ext_panel = ExtPanel(self.nb, self)
         self.skill_panel = SkillsPanel(self.nb, self)
         self.rules_panel = PolicyPanel(self.nb, self)
+        self.cp_panel = CheckpointsPanel(self.nb, self)
         self.work = WorkPanel(self.nb, self)
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
@@ -176,6 +179,7 @@ class App(tk.Tk):
         self.nb.add(self.ext_panel, text="扩展")
         self.nb.add(self.skill_panel, text="技能")
         self.nb.add(self.rules_panel, text="规则")
+        self.nb.add(self.cp_panel, text="检查点")
         self.nb.add(self.logs, text="日志")
         self.nb.add(self.mem, text="记忆")
 
@@ -367,7 +371,7 @@ class App(tk.Tk):
 
     def register_caps(self):
         caps = [
-            ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/技能/规则/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
+            ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/技能/规则/检查点/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
             ("policy_set", "设置权限档位：strict 每次确认 / auto 常规放行 / yolo 全放开，参数 mode", "mode", self._cap_policy, "界面"),
             ("plan_mode", "开关计划模式（只读，先把方案写进计划板），参数 on", "on", self._cap_plan, "界面"),
             ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
@@ -391,7 +395,7 @@ class App(tk.Tk):
             capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
 
     def _cap_panel(self, args):
-        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "日志": self.logs, "记忆": self.mem}
+        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem}
         key = (args.get("page") or "").strip()
         w = pages.get(key)
         if w is None:
@@ -819,6 +823,8 @@ class App(tk.Tk):
             self.rule_command(arg)
         elif name == "hook":
             self.hook_command(arg)
+        elif name == "checkpoint":
+            self.checkpoint_command(arg)
         elif name == "update":
             self.check_update()
         elif name == "about":
@@ -1034,6 +1040,44 @@ class App(tk.Tk):
             self.refresh_admin()
             return
         self.chat.append_system(hookslib.listing(self.cfg))
+
+    def checkpoint_command(self, arg):
+        parts = self._split_args(arg)
+        if not parts:
+            items = cplib.list_checkpoints(self.cfg, None, 20)
+            if not items:
+                self.chat.append_system("还没有检查点。AI 每轮改文件前会自动留快照。")
+                return
+            lines = ["检查点 %d 个：" % len(items)]
+            for it in items:
+                lines.append("- #%s %s" % (it["id"], cplib.describe(it)))
+            self.chat.append_system("\n".join(lines))
+            return
+        sub = parts[0].lower()
+        if sub in ("restore", "回滚", "undo"):
+            if self.busy:
+                self.toast("先等当前任务跑完")
+                return
+            if len(parts) < 2:
+                self.chat.append_system("用法：/checkpoint restore 检查点id")
+                return
+            if not messagebox.askyesno("回滚检查点", "把检查点 #%s 里的文件恢复成改动前？当前内容会被覆盖。" % parts[1]):
+                return
+            res = cplib.restore(self.cfg, parts[1])
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.cp_panel.refresh()
+            return
+        if sub in ("clear", "清空"):
+            if self.busy:
+                self.toast("先等当前任务跑完")
+                return
+            if not messagebox.askyesno("清空检查点", "删掉所有检查点和备份？不可恢复。"):
+                return
+            res = cplib.clear(self.cfg)
+            self.chat.append_system(res.get("text", ""))
+            self.cp_panel.refresh()
+            return
+        self.chat.append_system("用法：/checkpoint 列表、/checkpoint restore id、/checkpoint clear")
 
     def compact_now(self):
         if self.busy:
@@ -1434,6 +1478,10 @@ class App(tk.Tk):
                 self.update_status()
         elif typ == "task_done":
             self.tasks.cleanup()
+            try:
+                self.cp_panel.refresh()
+            except Exception:
+                pass
             if name == "send":
                 self.handle("end", None)
             self.update_status()

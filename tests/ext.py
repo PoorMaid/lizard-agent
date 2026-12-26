@@ -6,7 +6,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import hooks, policy, rules, skills, tools
+from core import checkpoints, hooks, policy, rules, skills, tools
 from core.config import Store
 
 FAILS = []
@@ -137,9 +137,45 @@ def test_jobs_rules():
     ck("jobs.rule_deny", job is None and "规则" in err, err)
 
 
+def test_checkpoints():
+    cfg, d = temp_cfg()
+    cfg.set("checkpoints", {"dir": os.path.join(d, "cp"), "enabled": True})
+    cfg.save()
+    p = os.path.join(d, "a.txt")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("one")
+    cp = checkpoints.begin(cfg, "s1", "改 a")
+    checkpoints.snap(cp, p, "fs_edit")
+    checkpoints.snap(cp, p, "fs_edit")
+    ck("checkpoints.dedupe", len(cp["files"]) == 1)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("two")
+    checkpoints.finish(cp, "改完")
+    items = checkpoints.list_checkpoints(cfg, "s1")
+    ck("checkpoints.list", len(items) == 1 and items[0]["files"][0]["existed"])
+    ck("checkpoints.describe", "改 a" in checkpoints.describe(items[0]))
+    res = checkpoints.restore(cfg, cp["id"])
+    ck("checkpoints.restore", res["ok"] and open(p, encoding="utf-8").read() == "one", res)
+    new = os.path.join(d, "new.txt")
+    cp2 = checkpoints.begin(cfg, "s1", "新文件")
+    checkpoints.snap(cp2, new, "fs_write")
+    with open(new, "w", encoding="utf-8") as f:
+        f.write("x")
+    checkpoints.finish(cp2)
+    checkpoints.restore(cfg, cp2["id"])
+    ck("checkpoints.remove_new", not os.path.exists(new))
+    ck("checkpoints.missing", checkpoints.restore(cfg, "nope")["ok"] is False)
+    cfg.set("checkpoints", {"dir": os.path.join(d, "cp"), "enabled": False})
+    cp3 = checkpoints.begin(cfg, "s1", "停用")
+    ck("checkpoints.disabled", checkpoints.snap(cp3, p) is None)
+    cfg.set("checkpoints", {"dir": os.path.join(d, "cp"), "enabled": True})
+    ck("checkpoints.clear", checkpoints.clear(cfg)["ok"] and checkpoints.list_checkpoints(cfg) == [])
+    ck("checkpoints.tool_list", "检查点" in tools.run("checkpoint_list", {}, cfg=cfg)["text"])
+
+
 def test_tools():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 58, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 60, len(tools.TOOLS))
     ck("tools.skill_meta", tools.meta_of("skill_run")["risky"] is True)
     ck("tools.skill_list", "文件体检" in tools.run("skill_list", {}, cfg=cfg)["text"])
     ck("tools.rules_add", tools.run("rules_add", {"action": "allow", "tool": "fs_read", "pattern": "*.md"}, cfg=cfg)["ok"])
@@ -161,6 +197,7 @@ def main():
     test_rules()
     test_hooks()
     test_jobs_rules()
+    test_checkpoints()
     test_tools()
     print(("全部通过" if not FAILS else "失败 %d 项：%s" % (len(FAILS), ", ".join(FAILS))))
     sys.exit(1 if FAILS else 0)

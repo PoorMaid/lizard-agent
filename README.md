@@ -1,6 +1,6 @@
 # 蜥蜴AI Agent
 
-最新版本：v1.12.0（Windows 单文件 exe，GitHub Actions 构建，含 winsdk OCR、PIL 截屏、离线语音识别与在线自然音色合成）
+最新版本：v1.13.0（Windows 单文件 exe，GitHub Actions 构建，含 winsdk OCR、PIL 截屏、离线语音识别与在线自然音色合成、文件检查点回滚）
 
 Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
 
@@ -43,6 +43,7 @@ Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线
 - **全局热键**：默认 `Ctrl+Alt+L` 隐藏/唤回窗口，可改，占用会明说。
 - **全局能力表**：内置功能与界面动作（切页、改权限、计划模式、会话增删改查导出、清空、引用、朗读、重载插件、跑定时、查更新、设热键）统一注册在 `core/capabilities.py`，AI 当成工具直接调，新功能注册一次自动进提示词；`/cap` 可看全部或直接执行。
 - **后台作业**：`job_start` 把慢活丢后台，对话不占住，完成后结果自动以「后台作业回报」接回；`job_list / job_result / job_cancel` 管理，`sleep` 让 AI 自己等到 0.2~300 秒后继续。
+- **文件检查点**：每轮改文件（`fs_write` / `fs_edit`）前自动留快照，按轮分组，右栏「检查点」页看文件清单并一键回滚；单文件 16MB / 单检查点 64MB 上限，后台作业写文件也单独记录；只覆盖 `fs_write` / `fs_edit`，shell 改的文件不含。
 - **对话卡片**：工具调用渲染成可折叠卡片（▸ 标题点开看完整命令与输出），右键复制命令/输出，流式与最终稿不再互相抹掉。
 - **消息操作**：右键引用、删除、朗读，Ctrl+点击多选批量删，删除同步清会话文件里的记录。
 - **图片附件**：`＋ 图片` 或 Ctrl+V 粘贴截图，附件带路径、尺寸与 OCR 文字；`image_read` 可再读细节。
@@ -63,7 +64,7 @@ py tests/schedule.py # 时间解析 / 下次时间 / 计划表 CRUD / 调度线�
 py tests/plugins.py  # 插件载入 / 坏插件隔离 / 超时 / 参数与 cfg 注入 / 工具注册
 py tests/update.py   # 版本比较 / 资产挑选 / 更新脚本 / 热键解析
 py tests/caps.py     # 能力表 / 后台作业 / 等待 / 卡片 / 会话记录删除
-py tests/ext.py      # 技能发现与执行 / 权限规则优先级 / 钩子触发与拦截
+py tests/ext.py      # 技能 / 规则 / 钩子 / 检查点
 py tests/flow.py     # 界面事件路由（不需要开窗）
 py tests/smoke.py    # 真调线路跑一轮带工具的智能体
 py tests/fleet.py    # 真跑一次三引擎编队
@@ -125,6 +126,7 @@ lizard-agent/
 │  ├─ toolcard.py           工具卡片渲染（标题 / 命令 / 输出，纯函数）
 │  ├─ skills.py             本地技能：SKILL.md 解析 / 启停 / 删除 / 执行脚本 / 新建
 │  ├─ rules.py              权限规则：通配与正则匹配 / 优先级 / 增删
+│  ├─ checkpoints.py        文件检查点：每轮快照 / 回滚 / 上限清理
 │  ├─ hooks.py              事件钩子：before/after/turn_end / 退出码 2 拦截 / 异步 / 最近运行
 │  ├─ hotkey.py             全局热键：组合解析 / Windows 注册与消息循环
 │  ├─ engines.py            免登录引擎清单与体检
@@ -147,6 +149,7 @@ lizard-agent/
    ├─ ext.py                扩展面板（插件 / 更新 / 热键）
    ├─ skills.py             技能页（列表 / 全文 / 启停 / 删除 / 规则钩子摘要）
    ├─ policy.py             规则页（规则增删启停测试 / 钩子增删启停异步 / 最近运行）
+   ├─ checkpoints.py        检查点页（文件清单 / 回滚 / 清空）
    └─ tutorial.py           内置教程
 ```
 

@@ -202,8 +202,14 @@ def run(spec, cfg, hooks=None, cancel=None):
             if not ok:
                 return nid, ("fail", "用户拒绝执行 %s，可换个不需要它的方案" % name, 0.0)
         st = time.time()
+        cp = hooks.get("checkpoint")
         try:
             with workspace.scope(hooks.get("workdir") or ""):
+                if cp and name in ("fs_write", "fs_edit") and (args or {}).get("path"):
+                    try:
+                        checkpoints.snap(cp, workspace.resolve((args or {}).get("path")), name)
+                    except Exception:
+                        pass
                 out = tools.run(name, args, allow_shell=bool(cfg.get("allow_shell", True)), allow_write=bool(cfg.get("allow_write", True)), cfg=cfg)
         except Exception as e:
             return nid, ("fail", "工具异常：%s" % str(e)[:300], time.time() - st)

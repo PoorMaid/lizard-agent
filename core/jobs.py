@@ -29,6 +29,7 @@ class Job(object):
         self.text = ""
         self.delivered = False
         self.thread = None
+        self.cp = None
 
     def alive(self):
         return self.thread is not None and self.thread.is_alive()
@@ -37,9 +38,15 @@ class Job(object):
         return round((self.ended or time.time()) - self.started, 1)
 
     def run(self):
-        from . import project, tools, workspace
+        from . import checkpoints, project, tools, workspace
         try:
             with workspace.scope(project.workdir(self.cfg)):
+                if self.tool in ("fs_write", "fs_edit") and self.args.get("path"):
+                    try:
+                        self.cp = checkpoints.begin(self.cfg, self.owner, "后台：" + (self.label or self.tool))
+                        checkpoints.snap(self.cp, workspace.resolve(self.args.get("path")), self.tool)
+                    except Exception:
+                        self.cp = None
                 out = tools.run(self.tool, self.args, allow_shell=bool((self.cfg or {}).get("allow_shell", True) if hasattr(self.cfg, "get") else True), allow_write=bool((self.cfg or {}).get("allow_write", True) if hasattr(self.cfg, "get") else True), cfg=self.cfg)
             self.ok = bool(out.get("ok"))
             self.text = str(out.get("text") or "")[:TEXT_MAX]
@@ -48,6 +55,11 @@ class Job(object):
             self.text = "后台作业异常：%s" % str(e)[:400]
             LOG.warn("jobs", "%s 异常：%s" % (self.tool, e))
         finally:
+            if self.cp:
+                try:
+                    checkpoints.finish(self.cp, self.text[:120])
+                except Exception:
+                    pass
             self.ended = time.time()
 
 

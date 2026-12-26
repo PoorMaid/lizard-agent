@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from . import capabilities, context, engines, errors, flowgraph, hooks, jobs, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
+from . import capabilities, checkpoints, context, engines, errors, flowgraph, hooks, jobs, plan, policy, project, prompts, providers, questions, toolparse, tools, workspace
 from .logs import LOG
 from .memory import MEM
 from .runner import Cancel, limit_text, Runner, trim_messages
@@ -48,6 +48,7 @@ class Agent(object):
         self._switched = False
         self._asked = 0
         self._verified = False
+        self.cp = None
 
     def stop(self):
         self.cancel.set()
@@ -125,6 +126,9 @@ class Agent(object):
             for item in attachments:
                 extra.append("【附件 %s】\n%s" % (item.get("name") or "文件", (item.get("text") or "")[:8000]))
             text = text + "\n\n" + "\n\n".join(extra)
+        if self.cp:
+            checkpoints.finish(self.cp, "")
+        self.cp = checkpoints.begin(self.cfg, self.session_id, text[:80])
 
         budget = context.budget(self.cfg)
         if not self.digest and self.session_id:
@@ -330,6 +334,7 @@ class Agent(object):
                 return
 
         if final_text:
+            checkpoints.finish(self.cp, final_text[:160])
             if c.on_final:
                 c.on_final(final_text)
             self._persist(user_text, final_text)
@@ -469,6 +474,7 @@ class Agent(object):
                 "plan_mode": policy.plan_mode(self.cfg),
                 "blocked": lambda n, a=None: policy.blocked_by_plan(self.cfg, n, tools.meta_of(n, self.cfg)) or bool(policy.denied(self.cfg, n, a)),
                 "workdir": project.workdir(self.cfg),
+                "checkpoint": self.cp,
             }, cancel=self.cancel)
             if res.get("counts", {}).get("ok", 0) <= 0 and res.get("counts", {}).get("skip", 0) > 0:
                 return "（失败）" + res["text"]
@@ -503,6 +509,11 @@ class Agent(object):
             if stop:
                 return False, stop
         with workspace.scope(project.workdir(self.cfg)):
+            if name in ("fs_write", "fs_edit") and (args or {}).get("path"):
+                try:
+                    checkpoints.snap(self.cp, workspace.resolve((args or {}).get("path")), name)
+                except Exception:
+                    pass
             out = tools.run(name, args, allow_shell=bool(self.cfg.get("allow_shell", True)), allow_write=bool(self.cfg.get("allow_write", True)), cfg=self.cfg)
         ok, text = bool(out.get("ok")), out.get("text") or ""
         post = hooks.fire(self.cfg, "after_tool", name, args, ok=ok, text=text, session=self.session_id, cancel=self.cancel)
