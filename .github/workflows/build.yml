@@ -50,6 +50,8 @@ jobs:
           python -c "import sys; sys.path.insert(0,'.'); from core import providers, tools, memory, tasks, errors, prompts; print('import ok', len(tools.TOOLS), providers.build({'provider':'pollinations','model':'openai-fast'}).kind)"
           & .\dist\LizardAgent.exe --selftest
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          & .\dist\LizardAgent.exe --selftest-ui
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -66,13 +68,14 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.1
+            蜥蜴AI Agent · Windows 单文件版 v1.14.2
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。
 
             本版更新：
             - 修复打包后启动崩溃：补齐 miniaudio 依赖的 cffi / _cffi_backend
-            - 增加 exe 打包自检入口，构建阶段直接验证打包完整性
+            - 修复「步骤」面板误用固定记忆编辑方法导致的启动崩溃
+            - 增加 exe 打包自检与界面自检，构建阶段直接验证能否启动
             - 文件检查点差异预览、单文件/多文件回滚、512MB 总容量上限
             - 会话搜索支持正文摘要，AI 可直接调用 session_search
             - 音频依赖缺失时不再拖垮整个程序，会给出明确提示

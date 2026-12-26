@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.1"
+VERSION = "1.14.2"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -11,14 +11,21 @@ from core.config import ensure_dirs
 from core.logs import LOG
 
 
-def selftest():
+def selftest(with_ui=False):
     try:
         import ui.app
         from core import voice, screen, asr
         import miniaudio
         if getattr(voice, "miniaudio", None) is None:
             raise RuntimeError("miniaudio 不可用：%s" % (getattr(voice, "MINI_ERR", "") or "未知"))
-        LOG.info("selftest", "打包自检通过")
+        if with_ui:
+            from ui import theme
+            theme.dpi_aware()
+            from ui.app import App
+            app = App()
+            app.update_idletasks()
+            app.destroy()
+        LOG.info("selftest", "打包自检通过%s" % ("（含界面）" if with_ui else ""))
         return 0
     except Exception:
         LOG.err("selftest", "打包自检失败\n" + traceback.format_exc())
@@ -27,6 +34,8 @@ def selftest():
 
 def run():
     ensure_dirs()
+    if "--selftest-ui" in sys.argv:
+        return selftest(with_ui=True)
     if "--selftest" in sys.argv:
         return selftest()
     try:

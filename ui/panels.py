@@ -21,14 +21,6 @@ class StepsPanel(tk.Frame):
     def __init__(self, master, app):
         tk.Frame.__init__(self, master, bg=theme.PANEL)
         self.app = app
-        core = theme.frame(self)
-        core.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(2)))
-        head = theme.frame(core)
-        head.pack(fill="x")
-        theme.label(head, "固定记忆（每轮都带进上下文，上限 1500 字）", "tiny", fg=theme.SUB).pack(side="left")
-        theme.button(head, "编辑", self.edit_core, small=True).pack(side="right")
-        self.core_lbl = theme.label(core, "", "small", fg=theme.TEXT, wraplength=theme.px(430), justify="left")
-        self.core_lbl.pack(anchor="w", pady=(theme.px(2), theme.px(4)))
         top = theme.frame(self)
         top.pack(fill="x", padx=theme.px(8), pady=(theme.px(4), theme.px(4)))
         theme.label(top, "每步可见：思考 / 工具 / 结果 / 重试", "tiny", fg=theme.DIM).pack(side="left")
@@ -230,6 +222,14 @@ class MemoryPanel(tk.Frame):
     def __init__(self, master, app):
         tk.Frame.__init__(self, master, bg=theme.PANEL)
         self.app = app
+        core = theme.frame(self)
+        core.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(2)))
+        head = theme.frame(core)
+        head.pack(fill="x")
+        theme.label(head, "固定记忆（每轮都带进上下文，上限 1500 字）", "tiny", fg=theme.SUB).pack(side="left")
+        theme.button(head, "编辑", self.edit_core, small=True).pack(side="right")
+        self.core_lbl = theme.label(core, "", "small", fg=theme.TEXT, wraplength=theme.px(430), justify="left")
+        self.core_lbl.pack(anchor="w", pady=(theme.px(2), theme.px(4)))
         top = theme.frame(self)
         top.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(4)))
         self.q = theme.entry(top, width=18)
