@@ -29,8 +29,10 @@ jobs:
           pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui lizard_agent.py
 
       - name: smoke
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
-          python -c "import sys; sys.path.insert(0,'.'); from core import providers, tools; print('import ok'); print(providers.build({'provider':'pollinations','model':'openai-fast'}).name)"
+          python -c "import sys; sys.path.insert(0,'.'); from core import providers, tools, memory; print('import ok', providers.build({'provider':'pollinations','model':'openai-fast'}).kind)"
 
       - uses: actions/upload-artifact@v4
         with:
