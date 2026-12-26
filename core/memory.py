@@ -175,6 +175,120 @@ class Memory(object):
         with self.lock:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, ensure_ascii=False, indent=2)
+            return {"facts": len(self.data["facts"]), "summaries": len(self.data["summaries"]), "core": len(self.core())}
+
+    def stats(self):
+        with self.lock:
+            return {"facts": len(self.data["facts"]), "summaries": len(self.data["summaries"]), "core": len(self.core())}
+
+    def _clean_fact(self, item):
+        if isinstance(item, str):
+            text = item
+            tags = []
+            source = "import"
+            ts = int(time.time())
+            hits = 1
+        elif isinstance(item, dict):
+            text = str(item.get("text") or "").strip()
+            raw_tags = item.get("tags") or []
+            if isinstance(raw_tags, str):
+                raw_tags = [raw_tags]
+            tags = [str(x)[:40] for x in raw_tags if str(x).strip()][:12]
+            source = str(item.get("source") or "import")[:40]
+            try:
+                ts = int(item.get("ts") or time.time())
+            except Exception:
+                ts = int(time.time())
+            try:
+                hits = max(1, int(item.get("hits") or 1))
+            except Exception:
+                hits = 1
+        else:
+            return None
+        text = text.strip()[:2000]
+        if not text:
+            return None
+        return {"id": uuid.uuid4().hex[:10], "text": text, "tags": tags, "source": source, "kind": str(item.get("kind") or "fact") if isinstance(item, dict) else "fact", "ts": ts, "hits": hits}
+
+    def import_file(self, path, merge=True):
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, list):
+            facts_raw, summaries_raw, core_raw = raw, [], ""
+        elif isinstance(raw, dict):
+            facts_raw = raw.get("facts") or []
+            summaries_raw = raw.get("summaries") or []
+            core_raw = raw.get("core")
+        else:
+            raise ValueError("不是有效的记忆文件")
+        if not isinstance(facts_raw, list):
+            facts_raw = []
+        if not isinstance(summaries_raw, list):
+            summaries_raw = []
+        if isinstance(core_raw, dict):
+            core_text = str(core_raw.get("text") or "").strip()
+        elif isinstance(core_raw, str):
+            core_text = core_raw.strip()
+        else:
+            core_text = ""
+        incoming = []
+        bad = 0
+        for item in facts_raw:
+            rec = self._clean_fact(item)
+            if rec is None:
+                bad += 1
+            else:
+                incoming.append(rec)
+        summaries = []
+        for item in summaries_raw:
+            if isinstance(item, dict):
+                text = str(item.get("text") or "").strip()
+                session_id = str(item.get("session") or "")[:80]
+                try:
+                    ts = int(item.get("ts") or time.time())
+                except Exception:
+                    ts = int(time.time())
+            elif isinstance(item, str):
+                text, session_id, ts = item.strip(), "", int(time.time())
+            else:
+                bad += 1
+                continue
+            if text:
+                summaries.append({"ts": ts, "session": session_id, "text": text[:1500]})
+        with self.lock:
+            if not merge:
+                self.data = {"facts": [], "summaries": [], "core": {"text": "", "ts": 0}}
+            existing = set((f.get("text") or "").strip() for f in self.data["facts"])
+            added = 0
+            skipped = 0
+            for rec in incoming:
+                if rec["text"] in existing:
+                    skipped += 1
+                    continue
+                existing.add(rec["text"])
+                self.data["facts"].append(rec)
+                added += 1
+            if len(self.data["facts"]) > MAX_FACTS:
+                self.data["facts"] = sorted(self.data["facts"], key=lambda x: -_keep_score(x))[:MAX_FACTS]
+            old_sum = set((x.get("text") or "").strip() for x in self.data["summaries"])
+            for rec in summaries:
+                if rec["text"] in old_sum:
+                    skipped += 1
+                    continue
+                old_sum.add(rec["text"])
+                self.data["summaries"].append(rec)
+            self.data["summaries"] = self.data["summaries"][-80:]
+            if core_text:
+                old_core = str(self.data.get("core", {}).get("text") or "").strip()
+                if not merge or not old_core:
+                    merged_core = core_text
+                elif core_text in old_core:
+                    merged_core = old_core
+                else:
+                    merged_core = (old_core + "\n" + core_text).strip()
+                self.data["core"] = {"text": merged_core[:CORE_MAX], "ts": int(time.time())}
+            self.save()
+            return {"ok": True, "added": added, "skipped": skipped, "bad": bad, "core": len(self.core()), "total": len(self.data["facts"])}
 
 
 MEM = Memory()

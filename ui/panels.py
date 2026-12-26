@@ -224,24 +224,32 @@ class MemoryPanel(tk.Frame):
         core.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(2)))
         head = theme.frame(core)
         head.pack(fill="x")
-        theme.label(head, "固定记忆（每轮都带进上下文，上限 1500 字）", "tiny", fg=theme.SUB).pack(side="left")
+        theme.label(head, "固定记忆（每轮都带进上下文）", "tiny", fg=theme.SUB).pack(side="left")
         theme.button(head, "编辑", self.edit_core, small=True).pack(side="right")
-        self.core_lbl = theme.label(core, "", "small", fg=theme.TEXT, wraplength=theme.px(430), justify="left")
-        self.core_lbl.pack(anchor="w", pady=(theme.px(2), theme.px(4)))
+        self.core_lbl = theme.label(core, "", "small", fg=theme.TEXT, wraplength=theme.px(390), justify="left")
+        self.core_lbl.pack(anchor="w", pady=(theme.px(2), theme.px(2)))
+        self.core_meta = theme.label(core, "", "tiny", fg=theme.DIM)
+        self.core_meta.pack(anchor="w", pady=(0, theme.px(4)))
         top = theme.frame(self)
-        top.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(4)))
+        top.pack(fill="x", padx=theme.px(8), pady=(theme.px(6), theme.px(4)))
         self.q = theme.entry(top, width=18)
         self.q.pack(side="left", fill="x", expand=True, ipady=theme.px(3))
         self.q.bind("<Return>", lambda e: self.reload())
         theme.button(top, "搜索", self.reload, small=True).pack(side="left", padx=theme.px(6))
-        self.listbox = tk.Listbox(self, bg=theme.PANEL2, fg=theme.TEXT, selectbackground="#26455c", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
-        self.listbox.pack(fill="both", expand=True, padx=theme.px(8))
+        wrap = theme.frame(self)
+        wrap.pack(fill="both", expand=True, padx=theme.px(8))
+        self.listbox = tk.Listbox(wrap, bg=theme.PANEL2, fg=theme.TEXT, selectbackground="#26455c", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
+        self.scroll = tk.Scrollbar(wrap, orient="vertical", command=self.listbox.yview, bg=theme.CARD, troughcolor=theme.PANEL2, activebackground=theme.ACCENT, bd=0, highlightthickness=0, width=theme.px(10))
+        self.listbox.configure(yscrollcommand=self.scroll.set)
+        self.listbox.pack(side="left", fill="both", expand=True)
+        self.scroll.pack(side="right", fill="y")
         self.listbox.bind("<Double-Button-1>", self.on_double)
         bar = theme.frame(self)
         bar.pack(fill="x", padx=theme.px(8), pady=theme.px(8))
         theme.button(bar, "新增", self.add_memory, small=True).pack(side="left")
-        theme.button(bar, "删除选中", self.del_memory, small=True, kind="danger").pack(side="left", padx=theme.px(6))
-        theme.button(bar, "导出", self.export, small=True).pack(side="right")
+        theme.button(bar, "删除选中", self.del_memory, small=True, kind="danger").pack(side="left", padx=(theme.px(6), 0))
+        theme.button(bar, "导入", self.import_file, small=True).pack(side="right")
+        theme.button(bar, "导出", self.export, small=True).pack(side="right", padx=(0, theme.px(6)))
         self.items = []
         self.reload()
 
@@ -270,6 +278,8 @@ class MemoryPanel(tk.Frame):
         from core.memory import MEM
         cur = MEM.core()
         self.core_lbl.configure(text=(cur[:220] + ("…" if len(cur) > 220 else "")) if cur else "（空）AI 会把长期约定写在这里，也可点编辑自己写")
+        st = MEM.stats()
+        self.core_meta.configure(text="%d 条事实 · %d 条摘要 · 固定记忆 %d/1500 字" % (st["facts"], st["summaries"], st["core"]))
         q = self.q.get().strip()
         self.items = MEM.search(q, 60) if q else sorted(MEM.all(), key=lambda x: -x.get("ts", 0))[:200]
         self.listbox.delete(0, "end")
@@ -309,10 +319,31 @@ class MemoryPanel(tk.Frame):
         if sel:
             self.app.chat.append_system("记忆：" + (self.items[sel[0]].get("text") or ""))
 
+    def import_file(self):
+        from core.memory import MEM
+        from tkinter import filedialog, messagebox
+        p = filedialog.askopenfilename(title="导入记忆", filetypes=[("JSON", "*.json"), ("全部", "*.*")])
+        if not p:
+            return
+        replace = messagebox.askyesno("导入记忆", "是否覆盖现有记忆？\n\n选「是」先清空再导入。\n选「否」合并追加，重复内容自动跳过。", parent=self)
+        try:
+            r = MEM.import_file(p, merge=not replace)
+        except Exception as e:
+            messagebox.showerror("导入失败", str(e)[:500], parent=self)
+            return
+        self.reload()
+        self.app.chat.append_system("记忆已导入：新增 %d 条，跳过 %d 条，无效 %d 条，现有 %d 条" % (r["added"], r["skipped"], r["bad"], r["total"]))
+
     def export(self):
         from core.memory import MEM
         from tkinter import filedialog
         p = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
-        if p:
-            MEM.export(p)
-            self.app.chat.append_system("记忆已导出：" + p)
+        if not p:
+            return
+        try:
+            r = MEM.export(p)
+        except Exception as e:
+            from tkinter import messagebox
+            messagebox.showerror("导出失败", str(e)[:500], parent=self)
+            return
+        self.app.chat.append_system("记忆已导出：%s（%d 条事实，%d 条摘要）" % (p, r["facts"], r["summaries"]))

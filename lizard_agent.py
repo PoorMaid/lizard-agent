@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.6"
+VERSION = "1.14.7"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -23,7 +23,27 @@ def selftest(with_ui=False):
             theme.dpi_aware()
             from ui.app import App
             app = App()
+            app.update()
+            app.chat.start_assistant()
+            app.chat.thinking_start()
             app.update_idletasks()
+            app.chat.thinking_start()
+            app.update_idletasks()
+            body = app.chat.text.get("1.0", "end-1c")
+            if body.count("思考中") != 1:
+                raise RuntimeError("思考状态行叠加：%d" % body.count("思考中"))
+            app.chat.tool_card({"tool": "fs_tree", "args": {"path": ".", "depth": 2}})
+            app.chat.card_result({"tool": "fs_tree", "ok": True, "text": "ok"})
+            app.chat.thinking_start()
+            app.chat.thinking_stop()
+            app.chat.end_assistant()
+            app.update_idletasks()
+            if app.nb.winfo_width() < 260:
+                raise RuntimeError("右栏宽度异常：%d" % app.nb.winfo_width())
+            if app.chat.winfo_width() < 300:
+                raise RuntimeError("聊天区宽度异常：%d" % app.chat.winfo_width())
+            if not app.mem.scroll.winfo_exists():
+                raise RuntimeError("记忆页缺少滚动条")
             app.open_search()
             app.update_idletasks()
             win = getattr(app, "search_win", None)

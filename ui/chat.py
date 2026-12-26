@@ -33,11 +33,11 @@ class ChatView(tk.Frame):
         self.text.tag_configure("err", foreground=theme.ERR, lmargin1=theme.px(14), lmargin2=theme.px(14), spacing3=theme.px(6))
         self.text.tag_configure("warn", foreground=theme.WARN, lmargin1=theme.px(14), lmargin2=theme.px(14))
         self.text.tag_configure("rule", foreground=theme.LINE)
+        self.text.tag_configure("thinkstatus", foreground=theme.DIM, font=theme.FONTS["small"], lmargin1=theme.px(14), lmargin2=theme.px(14), spacing1=theme.px(4), spacing3=theme.px(2))
         self.text.tag_configure("h2", foreground=theme.TEXT, font=theme.FONTS["h2"], lmargin1=theme.px(14), lmargin2=theme.px(14), spacing1=theme.px(6))
         self.buf = ""
         self.flush_job = None
         self.stream_start = None
-        self.think_idx = None
         self.think_job = None
         self.think_t0 = 0.0
         self.max_lines = 3000
@@ -61,24 +61,43 @@ class ChatView(tk.Frame):
         self.text.bind("<Control-Button-1>", self.toggle_msg_sel)
         self._welcome()
 
+    def _drop_think(self):
+        try:
+            rng = self.text.tag_ranges("thinkstatus")
+            for i in range(len(rng) - 1, 0, -2):
+                self.text.delete(rng[i - 1], rng[i])
+        except Exception:
+            pass
+
+    def _line_start(self):
+        self.text.configure(state="normal")
+        try:
+            if self.text.get("end-2c", "end-1c") not in ("\n", ""):
+                self.text.insert("end", "\n", "body")
+            self.text.mark_set("thinkline", "end-1c")
+            self.text.mark_gravity("thinkline", "left")
+        except Exception:
+            pass
+
     def thinking_start(self):
         self.thinking_stop()
+        self.flush_now()
         self.think_t0 = time.time()
         self.text.configure(state="normal")
-        self.think_idx = self.text.index("end-1c")
-        self.text.insert("end", "▍思考中 0s", "meta")
+        self._line_start()
+        self.text.insert("thinkline", "  ◌ 思考中 0s\n", ("thinkstatus",))
         self.text.configure(state="disabled")
         self.text.see("end")
         self._think_tick()
 
     def _think_tick(self):
-        if self.think_idx is None:
+        if self.think_job is None and self.think_t0 <= 0:
             return
         sec = int(time.time() - self.think_t0)
         try:
             self.text.configure(state="normal")
-            self.text.delete(self.think_idx, "end")
-            self.text.insert(self.think_idx, "▍思考中 %ds" % sec, "meta")
+            self._drop_think()
+            self.text.insert("thinkline", "  ◌ 思考中 %ds\n" % sec, ("thinkstatus",))
             self.text.configure(state="disabled")
         except Exception:
             pass
@@ -91,20 +110,20 @@ class ChatView(tk.Frame):
             except Exception:
                 pass
             self.think_job = None
-        if self.think_idx is not None:
-            try:
-                self.text.configure(state="normal")
-                self.text.delete(self.think_idx, "end")
-                self.text.configure(state="disabled")
-            except Exception:
-                pass
-            self.think_idx = None
+        try:
+            self.text.configure(state="normal")
+            self._drop_think()
+            self.text.configure(state="disabled")
+        except Exception:
+            pass
+        self.think_t0 = 0.0
 
     def _welcome(self):
         self.text.configure(state="normal")
         self.text.insert("end", "蜥蜴AI Agent", "role_ai")
         self.text.insert("end", "\n本地桌面智能体 · 免登录 · 全后台注入 · 每一步可见\n", "body")
         self.text.insert("end", "直接说你要做什么：读屏幕、整理文件、写代码、跑命令、查网页、记住偏好。\n", "meta")
+        self.text.insert("end", "每一步以独立时间线卡片展示，点标题展开参数与输出；Ctrl+B 收起右栏。\n", "meta")
         self.text.insert("end", "─" * 46 + "\n", "rule")
         self.text.configure(state="disabled")
 
@@ -375,7 +394,14 @@ class ChatView(tk.Frame):
         key = "c%d" % self.card_seq
         card = {"key": key, "name": name, "args": args, "ok": None, "out": None, "open": False, "t0": time.time(), "sec": 0.0, "ht": "cardh" + key, "bt": "cardb" + key}
         self.text.configure(state="normal")
-        self.text.insert("end", toolcard.head(name, args, "运行中") + "\n", ("cardhead", card["ht"]))
+        try:
+            if self.text.get("end-2c", "end-1c") not in ("\n", ""):
+                self.text.insert("end", "\n", "body")
+        except Exception:
+            pass
+        self.text.insert("end", "\n", "body")
+        self.text.insert("end", toolcard.head(name, args, "运行中"), ("cardhead", card["ht"]))
+        self.text.insert("end", "\n", "body")
         self.text.insert("end", toolcard.body(name, args, None) + "\n", ("cardbody", card["bt"]))
         self.text.tag_configure(card["bt"], elide=True)
         self._stream_to_end()
@@ -402,7 +428,7 @@ class ChatView(tk.Frame):
             self.text.configure(state="normal")
             try:
                 self.text.delete(rng[0], rng[1])
-                self.text.insert(rng[0], toolcard.body(card["name"], card["args"], card["out"], card["ok"]), ("cardbody", card["bt"]))
+                self.text.insert(rng[0], toolcard.body(card["name"], card["args"], card["out"], card["ok"]) + "\n", ("cardbody", card["bt"]))
             except Exception:
                 pass
             self.text.configure(state="disabled")
@@ -413,7 +439,8 @@ class ChatView(tk.Frame):
         if not rng:
             return
         label = toolcard.head(card["name"], card["args"], ok=card["ok"], sec=card["sec"], state="运行中")
-        label = ("▾" if card["open"] else "▸") + label[1:]
+        if card["ok"] is None:
+            label = ("▾" if card["open"] else "▸") + label[1:]
         self.text.configure(state="normal")
         try:
             self.text.delete(rng[0], rng[1])
@@ -504,17 +531,28 @@ class ChatView(tk.Frame):
         except Exception:
             self.stream_start = None
 
+    def _block(self, text, tag):
+        self.text.configure(state="normal")
+        try:
+            if self.text.get("end-2c", "end-1c") not in ("\n", ""):
+                self.text.insert("end", "\n", "body")
+        except Exception:
+            pass
+        self.text.insert("end", text, tag)
+        self.text.configure(state="disabled")
+        self.text.see("end")
+
     def append_system(self, text):
-        self.insert("· " + text + "\n", "role_sys")
+        self._block("· " + text + "\n", "role_sys")
 
     def append_error(self, text):
-        self.insert("⚠ " + text + "\n", "err")
+        self._block("⚠ " + text + "\n", "err")
 
     def append_meta(self, text):
-        self.insert(text + "\n", "meta")
+        self._block(text + "\n", "meta")
 
     def append_warn(self, text):
-        self.insert("· " + text + "\n", "warn")
+        self._block("· " + text + "\n", "warn")
 
     def clear(self):
         self.text.configure(state="normal")
@@ -553,25 +591,29 @@ class Composer(tk.Frame):
         self.stop_btn.pack(fill="x", pady=(theme.px(6), 0))
         bar = theme.frame(self)
         bar.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(8)))
-        theme.button(bar, "＋ 文件", self.pick_files, small=True).pack(side="left")
-        theme.button(bar, "＋ 图片", self.pick_images, small=True).pack(side="left", padx=(theme.px(6), 0))
-        theme.button(bar, "读屏幕", self.quick_screen, small=True).pack(side="left", padx=theme.px(6))
-        self.retry_btn = theme.button(bar, "重试上次", self.retry_last, small=True)
+        row1 = theme.frame(bar, bg=theme.PANEL)
+        row1.pack(fill="x")
+        theme.button(row1, "＋ 文件", self.pick_files, small=True).pack(side="left")
+        theme.button(row1, "＋ 图片", self.pick_images, small=True).pack(side="left", padx=(theme.px(6), 0))
+        theme.button(row1, "读屏幕", self.quick_screen, small=True).pack(side="left", padx=(theme.px(6), 0))
+        self.retry_btn = theme.button(row1, "重试上次", self.retry_last, small=True)
         self.retry_btn.pack(side="left", padx=(theme.px(6), 0))
         self.retry_btn.configure(state="disabled")
-        theme.button(bar, "撤销改动", self.undo_now, small=True).pack(side="left", padx=(theme.px(6), 0))
-        self.mode_btn = theme.button(bar, self._mode_text(), self.toggle_mode, small=True)
-        self.mode_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.perm_btn = theme.button(bar, self._perm_text(), self.perm_now, small=True)
+        theme.button(row1, "撤销改动", self.undo_now, small=True).pack(side="left", padx=(theme.px(6), 0))
+        theme.label(row1, "Enter 发送 · Ctrl+Enter 换行", "tiny", fg=theme.DIM).pack(side="right")
+        row2 = theme.frame(bar, bg=theme.PANEL)
+        row2.pack(fill="x", pady=(theme.px(6), 0))
+        self.mode_btn = theme.button(row2, self._mode_text(), self.toggle_mode, small=True)
+        self.mode_btn.pack(side="left")
+        self.perm_btn = theme.button(row2, self._perm_text(), self.perm_now, small=True)
         self.perm_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.plan_btn = theme.button(bar, self._plan_text(), self.plan_now, small=True)
+        self.plan_btn = theme.button(row2, self._plan_text(), self.plan_now, small=True)
         self.plan_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.mic_btn = theme.button(bar, "🎤 语音", self.mic_now, small=True)
+        self.mic_btn = theme.button(row2, "🎤 语音", self.mic_now, small=True)
         self.mic_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.read_btn = theme.button(bar, self._read_text(), self.read_now, small=True)
+        self.read_btn = theme.button(row2, self._read_text(), self.read_now, small=True)
         self.read_btn.pack(side="left", padx=(theme.px(6), 0))
-        theme.button(bar, "清空对话", self.clear_chat, small=True).pack(side="right")
-        theme.label(bar, "Enter 发送 · /help 看命令", "tiny", fg=theme.DIM).pack(side="right", padx=theme.px(8))
+        theme.button(row2, "清空对话", self.clear_chat, small=True).pack(side="right")
         self.text.focus_set()
 
     def _on_return(self, e):
@@ -699,8 +741,11 @@ class Composer(tk.Frame):
     def mic_now(self):
         self.app.mic_toggle()
 
-    def set_mic(self, on):
-        self.mic_btn.configure(text="🎤 停止录音" if on else "🎤 语音")
+    def set_mic(self, on, sec=None):
+        if on:
+            self.mic_btn.configure(text="🎤 停止录音" + (" %ds" % sec if sec is not None else ""))
+        else:
+            self.mic_btn.configure(text="🎤 语音")
 
     def append_voice(self, text):
         cur = self.text.get("1.0", "end").strip()

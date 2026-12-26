@@ -396,6 +396,28 @@ def test_memory_rank():
     ck("memory.score", _keep_score(hot) > _keep_score(mem.data["facts"][1]))
 
 
+def test_memory_io():
+    import tempfile
+    from core.memory import Memory
+    d = tempfile.mkdtemp()
+    src = Memory(path=os.path.join(d, "src.json"))
+    src.add("用户喜欢深色界面", ["偏好"], "user")
+    src.core_set("用户叫老狼")
+    path = os.path.join(d, "dump.json")
+    r = src.export(path)
+    ck("memory.export", r["facts"] == 1 and r["core"] == 5, r)
+    dst = Memory(path=os.path.join(d, "dst.json"))
+    dst.add("本地已有", [], "user")
+    got = dst.import_file(path, merge=True)
+    ck("memory.import_merge", got["added"] == 1 and got["total"] == 2, got)
+    ck("memory.import_core", "老狼" in dst.core())
+    again = dst.import_file(path, merge=True)
+    ck("memory.import_dedupe", again["added"] == 0 and again["skipped"] >= 1, again)
+    repl = Memory(path=os.path.join(d, "repl.json"))
+    repl.import_file(path, merge=False)
+    ck("memory.import_replace", len(repl.all()) == 1 and "老狼" in repl.core())
+
+
 def main():
     test_config()
     test_sessions()
@@ -423,6 +445,7 @@ def main():
     test_toolparse()
     test_plan_store()
     test_memory_rank()
+    test_memory_io()
     print("\n失败 %d 项" % len(FAILS))
     if FAILS:
         print("失败项：" + ", ".join(FAILS))

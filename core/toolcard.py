@@ -21,12 +21,14 @@ def head(name, args=None, state="运行中", sec=0.0, ok=None):
     mark = "▸"
     tail = state
     if ok is True:
+        mark = "✓"
         tail = "完成 %.1fs" % sec
     elif ok is False:
+        mark = "✕"
         tail = "失败 %.1fs" % sec
     elif sec:
         tail = "%s %.1fs" % (state, sec)
-    return "%s %s  %s  · %s" % (mark, name or "工具", brief(args), tail)
+    return "%s %s  · %s" % (mark, name or "工具", tail)
 
 
 def body(name, args=None, out=None, ok=None):

@@ -5,13 +5,13 @@ import shlex
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 
 from core.agent import Agent, IO
 from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
-from core import asr, capabilities, commands, context
+from core import capabilities, commands, context
 from core import checkpoints as cplib
 from core import hooks as hookslib
 from core import rules as ruleslib
@@ -36,6 +36,7 @@ from .ext import ExtPanel
 from .skills import SkillsPanel
 from .policy import PolicyPanel
 from .checkpoints import CheckpointsPanel
+from .inspector import Inspector
 from .search import SearchWindow
 from .plan import PlanPanel
 from .settings import Settings
@@ -114,6 +115,8 @@ class App(tk.Tk):
         theme.label(brand, "  本地桌面智能体 · 免登录", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(side="left")
         right = theme.frame(head, bg=theme.PANEL)
         right.pack(side="right", padx=theme.px(14))
+        theme.button(right, "网页", self.open_web_test, small=True).pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "侧栏", self.toggle_inspector, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "设置", self.open_settings, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "教程", self.open_tutorial, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "新会话", self.new_session, small=True).pack(side="right", padx=(theme.px(6), 0))
@@ -148,41 +151,44 @@ class App(tk.Tk):
         theme.button(srow2, "搜索", self.open_search, small=True).pack(side="right")
 
         center = theme.frame(body, bg=theme.BG)
-        center.pack(side="left", fill="both", expand=True)
+        self.center = center
         self.chat = ChatView(center, self)
         self.chat.pack(fill="both", expand=True, padx=theme.px(2), pady=(theme.px(2), 0))
         self.composer = Composer(center, self)
         self.composer.pack(fill="x")
 
         rightbox = theme.frame(body, bg=theme.PANEL, width=theme.px(430))
-        rightbox.pack(side="right", fill="y")
+        rightbox.pack(side="right", fill="y", padx=(theme.px(2), 0))
         rightbox.pack_propagate(False)
-        self.nb = ttk.Notebook(rightbox)
-        self.nb.pack(fill="both", expand=True, padx=theme.px(4), pady=theme.px(6))
-        self.steps = StepsPanel(self.nb, self)
-        self.plan_panel = PlanPanel(self.nb, self)
-        self.sched_panel = SchedPanel(self.nb, self)
-        self.ext_panel = ExtPanel(self.nb, self)
-        self.skill_panel = SkillsPanel(self.nb, self)
-        self.rules_panel = PolicyPanel(self.nb, self)
-        self.cp_panel = CheckpointsPanel(self.nb, self)
-        self.work = WorkPanel(self.nb, self)
-        self.logs = LogPanel(self.nb, self)
-        self.mem = MemoryPanel(self.nb, self)
-        self.fleet_panel = FleetPanel(self.nb, self)
-        self.voice_panel = VoicePanel(self.nb, self)
-        self.nb.add(self.steps, text="步骤")
-        self.nb.add(self.plan_panel, text="计划")
-        self.nb.add(self.sched_panel, text="定时")
-        self.nb.add(self.work, text="工作流")
-        self.nb.add(self.fleet_panel, text="编队")
-        self.nb.add(self.voice_panel, text="语音")
-        self.nb.add(self.ext_panel, text="扩展")
-        self.nb.add(self.skill_panel, text="技能")
-        self.nb.add(self.rules_panel, text="规则")
-        self.nb.add(self.cp_panel, text="检查点")
-        self.nb.add(self.logs, text="日志")
-        self.nb.add(self.mem, text="记忆")
+        self.rightbox = rightbox
+        self.right_visible = True
+        self.nb = Inspector(rightbox)
+        self.nb.pack(fill="both", expand=True)
+        self.steps = StepsPanel(self.nb.body, self)
+        self.plan_panel = PlanPanel(self.nb.body, self)
+        self.sched_panel = SchedPanel(self.nb.body, self)
+        self.ext_panel = ExtPanel(self.nb.body, self)
+        self.skill_panel = SkillsPanel(self.nb.body, self)
+        self.rules_panel = PolicyPanel(self.nb.body, self)
+        self.cp_panel = CheckpointsPanel(self.nb.body, self)
+        self.work = WorkPanel(self.nb.body, self)
+        self.logs = LogPanel(self.nb.body, self)
+        self.mem = MemoryPanel(self.nb.body, self)
+        self.fleet_panel = FleetPanel(self.nb.body, self)
+        self.voice_panel = VoicePanel(self.nb.body, self)
+        self.nb.add(self.steps, "步骤")
+        self.nb.add(self.plan_panel, "计划")
+        self.nb.add(self.sched_panel, "定时")
+        self.nb.add(self.work, "工作流")
+        self.nb.add(self.fleet_panel, "编队")
+        self.nb.add(self.voice_panel, "语音")
+        self.nb.add(self.ext_panel, "扩展")
+        self.nb.add(self.skill_panel, "技能")
+        self.nb.add(self.rules_panel, "规则")
+        self.nb.add(self.cp_panel, "检查点")
+        self.nb.add(self.logs, "日志")
+        self.nb.add(self.mem, "记忆")
+        center.pack(side="left", fill="both", expand=True)
 
         self.status = theme.frame(self, bg=theme.PANEL2)
         self.status.pack(fill="x")
@@ -193,6 +199,46 @@ class App(tk.Tk):
         self.refresh_sessions()
         self.update_status()
         self.bind("<Control-f>", lambda e: self.open_search())
+        self.bind("<Control-b>", lambda e: self.toggle_inspector())
+
+    def open_web_test(self):
+        import webbrowser
+        from urllib.parse import urlsplit
+        prov = (self.cfg.get("provider") or "pollinations").lower()
+        url = ""
+        if prov == "custom":
+            url = ((self.cfg.get("custom") or {}).get("base_url") or "").strip()
+        elif prov == "inject":
+            url = ((self.cfg.get("inject") or {}).get("base_url") or "").strip()
+        elif prov in ("gptme", "chagpt"):
+            from core import engines
+            url = ((engines.PRESETS.get(prov) or {}).get("spec") or {}).get("base_url") or ""
+        else:
+            url = "https://pollinations.ai"
+        if not url:
+            self.toast("当前线路没有站点地址，先在设置里填 base_url")
+            self.open_settings()
+            return
+        try:
+            parts = urlsplit(url if "://" in url else "https://" + url)
+            site = "%s://%s" % (parts.scheme or "https", parts.netloc) if parts.netloc else url
+        except Exception:
+            site = url
+        try:
+            webbrowser.open(site)
+            self.toast("已在浏览器打开：" + site)
+        except Exception as e:
+            self.toast("打开失败：%s" % str(e)[:80])
+
+    def toggle_inspector(self):
+        if getattr(self, "right_visible", True):
+            self.rightbox.pack_forget()
+            self.right_visible = False
+            self.toast("右栏已收起，Ctrl+B 再打开")
+        else:
+            self.rightbox.pack(side="right", fill="y", padx=(theme.px(2), 0), before=self.center)
+            self.right_visible = True
+            self.toast("右栏已展开")
 
     def check_engine(self):
         prov = self.cfg.get("provider")
@@ -1248,80 +1294,107 @@ class App(tk.Tk):
         if self.busy:
             self.toast("等当前任务跑完再开麦")
             return
-        from core import asr as asrmod
-        rec = asrmod.Recorder()
-        if not rec.start():
-            self.toast("开麦失败：%s" % (rec.err or "没有输入设备"))
-            self.voice_panel.say("开麦失败：%s" % (rec.err or "没有输入设备"))
-            return
-        self.rec = rec
-        self.mic_on = True
-        self.mic_done = 0
-        self.mic_recognizer = asrmod.shared()
         try:
-            self.mic_win = float((self.cfg.get("asr") or {}).get("window") or 2.5)
-        except Exception:
-            self.mic_win = 2.5
-        self.composer.set_mic(True)
-        self.toast("录音中，再点一次结束")
-        self.after(700, self.mic_tick)
+            from core import asr as asrmod
+        except Exception as e:
+            self.toast("语音组件不可用：%s" % str(e)[:80])
+            return
+        if not asrmod.model_ready():
+            self.nb.select(self.voice_panel)
+            self.voice_panel.refresh_state()
+            if messagebox.askyesno("语音模型未下载", "离线语音识别模型约 240MB，还没下载。\n现在去「语音」页下载吗？", parent=self):
+                self.voice_panel.download_model()
+            return
+        try:
+            rec = asrmod.Recorder()
+            if not rec.start():
+                self.toast("开麦失败：%s" % (rec.err or "没有输入设备"))
+                self.voice_panel.say("开麦失败：%s" % (rec.err or "没有输入设备"))
+                self.nb.select(self.voice_panel)
+                return
+            self.rec = rec
+            self.mic_on = True
+            self.mic_done = 0
+            self.mic_t0 = time.time()
+            self.mic_recognizer = asrmod.shared()
+            try:
+                self.mic_win = float((self.cfg.get("asr") or {}).get("window") or 2.5)
+            except Exception:
+                self.mic_win = 2.5
+            self.composer.set_mic(True, 0)
+            self.toast("录音中，再点一次结束")
+            self.after(600, self.mic_tick)
+        except Exception as e:
+            self.toast("开麦异常：%s" % str(e)[:100])
+            self.voice_panel.say("开麦异常：%s" % e)
+            self.nb.select(self.voice_panel)
 
     def mic_tick(self):
         if not getattr(self, "mic_on", False):
             return
-        from core import asr as asrmod
-        if self.tasks.alive("mic"):
-            self.after(600, self.mic_tick)
+        try:
+            from core import asr as asrmod
+            sec = int(time.time() - getattr(self, "mic_t0", time.time()))
+            self.composer.set_mic(True, sec)
+            if self.tasks.alive("mic"):
+                self.after(600, self.mic_tick)
+                return
+            pcm = self.rec.snapshot()
+            need = int(16000 * 2 * self.mic_win)
+            if len(pcm) - self.mic_done >= need:
+                seg = pcm[self.mic_done:]
+                th = self.cfg.get_int("asr_rms", 300, 50, 5000)
+                try:
+                    th = int(float((self.cfg.get("asr") or {}).get("rms") or th))
+                except Exception:
+                    pass
+                if asrmod.rms(seg) >= th:
+                    self.mic_done = len(pcm)
+                    rec = self.mic_recognizer
+
+                    def work(cancel, seg=seg):
+                        txt = rec.transcribe(seg)
+                        if txt:
+                            self.q.put(("mic_text", txt))
+
+                    self.tasks.spawn("mic", work, exclusive=True)
+        except Exception as e:
+            self.mic_on = False
+            self.composer.set_mic(False)
+            self.toast("录音中断：%s" % str(e)[:100])
             return
-        pcm = self.rec.snapshot()
-        need = int(16000 * 2 * self.mic_win)
-        if len(pcm) - self.mic_done >= need:
-            seg = pcm[self.mic_done:]
-            th = self.cfg.get_int("asr_rms", 300, 50, 5000)
-            try:
-                th = int(float((self.cfg.get("asr") or {}).get("rms") or th))
-            except Exception:
-                pass
-            if asrmod.rms(seg) >= th:
-                self.mic_done = len(pcm)
-                rec = self.mic_recognizer
-
-                def work(cancel, seg=seg):
-                    txt = rec.transcribe(seg)
-                    if txt:
-                        self.q.put(("mic_text", txt))
-
-                self.tasks.spawn("mic", work, exclusive=True)
         self.after(600, self.mic_tick)
 
     def mic_stop_now(self):
         if not getattr(self, "mic_on", False):
             return
         self.mic_on = False
+        rest = b""
         try:
             pcm = self.rec.snapshot()
             rest = pcm[self.mic_done:]
             self.rec.stop()
         except Exception:
-            rest = b""
             try:
                 self.rec.stop()
             except Exception:
                 pass
         self.composer.set_mic(False)
-        if rest and len(rest) > 16000:
-            rec = self.mic_recognizer
+        if not rest or len(rest) <= 16000:
+            self.q.put(("mic_state", "录音太短，按住说完再点停止"))
+            return
+        rec = self.mic_recognizer
 
-            def work(cancel):
-                txt = rec.transcribe(rest)
-                if txt:
-                    self.q.put(("mic_text", txt))
-                self.q.put(("mic_state", "已停止"))
+        def work(cancel):
+            txt = rec.transcribe(rest)
+            if txt:
+                self.q.put(("mic_text", txt))
+                self.q.put(("mic_state", "已转成文字，可编辑后发送"))
+            else:
+                self.q.put(("mic_state", "没识别出文字：%s" % (rec.err or "太短或噪音太多")))
 
-            if self.tasks.spawn("mic", work) is None:
-                self.q.put(("mic_state", "上一段还在转写"))
-        else:
-            self.q.put(("mic_state", "已停止"))
+        if self.tasks.spawn("mic", work) is None:
+            self.q.put(("mic_state", "上一段还在转写"))
 
     def read_last(self):
         text = getattr(self, "last_answer", "")
@@ -1397,8 +1470,18 @@ class App(tk.Tk):
             self.refresh_memory()
         elif kind == "voice_msg":
             self.voice_panel.on_speak(payload)
+            if payload.get("ok"):
+                self.toast("朗读完成")
+            elif payload.get("err"):
+                self.toast("朗读失败：" + payload["err"][:80])
+                self.nb.select(self.voice_panel)
         elif kind == "voice_gen":
             self.voice_panel.on_gen(payload)
+            if payload.get("ok"):
+                self.toast("音频已生成")
+            else:
+                self.toast("生成失败：" + (payload.get("err") or "")[:80])
+                self.nb.select(self.voice_panel)
         elif kind == "asr_prog":
             self.voice_panel.on_prog(payload)
         elif kind == "asr_done":
@@ -1407,8 +1490,14 @@ class App(tk.Tk):
             self.voice_panel.on_mic_test(payload)
         elif kind == "mic_text":
             self.composer.append_voice(payload)
+            try:
+                self.composer.text.focus_set()
+            except Exception:
+                pass
         elif kind == "mic_state":
             self.toast(payload)
+            if "失败" in payload or "没识别" in payload or "太短" in payload:
+                self.voice_panel.say(payload)
         elif kind == "fleet":
             self.fleet_panel.on_event(payload)
         elif kind == "fleet_ping":
