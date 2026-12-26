@@ -691,6 +691,45 @@ def skill_new(name="", description="", body="", script="", script_body="", overw
     return skills.save(name, description, body, script, script_body, cfg, overwrite)
 
 
+def _as_bool(v, default=False):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in ("1", "true", "yes", "on", "开", "是"):
+            return True
+        if t in ("0", "false", "no", "off", "关", "否", ""):
+            return False
+    return default
+
+
+def skill_toggle(name="", on=True, cfg=None):
+    return skills.toggle(cfg, name, _as_bool(on, True))
+
+
+def skill_del(name="", cfg=None):
+    return skills.remove(cfg, name)
+
+
+def rules_toggle(id="", on=True, cfg=None):
+    return rules.toggle(cfg, id, _as_bool(on, True))
+
+
+def rules_test(tool="", args_json="", cfg=None):
+    import json as _json
+    args = {}
+    if (args_json or "").strip():
+        try:
+            args = _json.loads(args_json)
+        except Exception:
+            return {"ok": False, "text": "args_json 要是一个 JSON 对象，例如 {\"command\": \"git status\"}"}
+        if not isinstance(args, dict):
+            return {"ok": False, "text": "args_json 要是一个 JSON 对象"}
+    return rules.test(cfg, tool, args)
+
+
 def rules_list(cfg=None):
     return {"ok": True, "text": rules.listing(cfg)}
 
@@ -707,8 +746,8 @@ def hooks_list(cfg=None):
     return {"ok": True, "text": hooks.listing(cfg)}
 
 
-def hooks_add(event="", match="*", cmd="", timeout=20, note="", cfg=None):
-    return hooks.add(cfg, event, match, cmd, timeout, note)
+def hooks_add(event="", match="*", cmd="", timeout=20, note="", async_=False, cfg=None):
+    return hooks.add(cfg, event, match, cmd, timeout, note, _as_bool(async_, False))
 
 
 def hooks_del(id="", cfg=None):
@@ -818,11 +857,15 @@ TOOLS = {
     "skill_read": {"desc": "读一个技能的全文（用法、步骤、脚本说明），参数 name", "risky": False, "fn": skill_read, "args": "name"},
     "skill_run": {"desc": "跑技能目录里的脚本，参数 name, script, args, timeout", "risky": True, "fn": skill_run, "args": "name, script, args"},
     "skill_new": {"desc": "新建/覆盖一个技能（写 SKILL.md，可带脚本），参数 name, description, body, script, script_body, overwrite", "risky": True, "fn": skill_new, "args": "name, description, body"},
+    "skill_toggle": {"desc": "启用/停用一个技能（停用后不进提示词、不能跑），参数 name, on", "risky": False, "fn": skill_toggle, "args": "name, on"},
+    "skill_del": {"desc": "删除一个技能及其目录，参数 name（不可恢复）", "risky": True, "fn": skill_del, "args": "name"},
     "rules_list": {"desc": "列权限规则（allow 免确认 / ask 每次问 / deny 禁止）", "risky": False, "fn": rules_list, "args": ""},
     "rules_add": {"desc": "加权限规则，参数 action, tool, pattern, note（pattern 支持通配与 re: 正则）", "risky": True, "fn": rules_add, "args": "action, tool, pattern"},
     "rules_del": {"desc": "删权限规则，参数 id", "risky": True, "fn": rules_del, "args": "id"},
+    "rules_toggle": {"desc": "启用/停用一条权限规则，参数 id, on", "risky": True, "fn": rules_toggle, "args": "id, on"},
+    "rules_test": {"desc": "试一条工具调用会命中哪条规则（不真的执行），参数 tool, args_json", "risky": False, "fn": rules_test, "args": "tool, args_json"},
     "hooks_list": {"desc": "列事件钩子（before_tool / after_tool / turn_end）", "risky": False, "fn": hooks_list, "args": ""},
-    "hooks_add": {"desc": "加事件钩子，参数 event, match, cmd, timeout；before_tool 退出码 2 可拦下调用", "risky": True, "fn": hooks_add, "args": "event, match, cmd"},
+    "hooks_add": {"desc": "加事件钩子，参数 event, match, cmd, timeout, async_；before_tool 退出码 2 可拦下调用，异步只支持 after_tool/turn_end", "risky": True, "fn": hooks_add, "args": "event, match, cmd, timeout, async_"},
     "hooks_del": {"desc": "删事件钩子，参数 id", "risky": True, "fn": hooks_del, "args": "id"},
     "hooks_toggle": {"desc": "启停事件钩子，参数 id, on", "risky": True, "fn": hooks_toggle, "args": "id, on"},
 }
@@ -912,7 +955,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check", "skill_list", "skill_read", "skill_run", "skill_new", "rules_list", "rules_add", "rules_del", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle"):
+    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle"):
         kwargs["cfg"] = cfg
     dropped = []
     try:
@@ -926,7 +969,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "skill_list", "skill_read", "skill_run", "skill_new", "rules_list", "rules_add", "rules_del", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

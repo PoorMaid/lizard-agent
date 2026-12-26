@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 7
+CONFIG_VERSION = 8
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -37,9 +37,9 @@ DEFAULTS = {
     "verify": {"commands": [], "auto": False},
     "schedule": {"enabled": True},
     "plugins": {"dir": ""},
-    "skills": {"dir": ""},
+    "skills": {"dir": "", "seeded": False, "off": []},
     "rules": [],
-    "hooks": [],
+    "hooks": {"enabled": True, "items": []},
     "update": {"auto_check": True, "last_check": 0},
     "hotkey": {"enabled": True, "key": "ctrl+alt+l"},
     "workdir": "",
@@ -237,6 +237,11 @@ class Store(object):
         if ver >= CONFIG_VERSION:
             return []
         changed = []
+        if ver < 8:
+            hk = self.data.get("hooks")
+            if isinstance(hk, list):
+                self.data["hooks"] = {"enabled": True, "items": hk}
+                changed.append("hooks")
         for key, val in DEFAULTS.items():
             if key not in self.data:
                 self.data[key] = json.loads(json.dumps(val))

@@ -173,17 +173,22 @@ MCP 资源：服务除了工具还可能暴露资源（文档、数据），AI �
 技能：%APPDATA%\LizardAgent\skills 下一个文件夹一个技能，SKILL.md 开头写 name/description，
   正文写「什么时候用、怎么跑、注意什么」；目录里的 .py/.ps1/.sh/.bat 可以被 AI 执行。
   AI 会先 skill_read 看全文，再照着做或 skill_run；它也能用 skill_new 把好用的流程沉淀成技能。
-  右栏「技能」页可看列表、全文、打开目录、放示例；命令 /skill、/skill open、/skill reload。
+  右栏「技能」页可看列表、全文、打开目录、放示例、启停、删除；命令 /skill、/skill open、/skill reload、/skill on|off 名称、/skill del 名称。
+  示例只在第一次启动且目录为空时放一次，删了不会再冒出来；停用的技能仍能看全文，但不进提示词、不能跑。
 权限规则：比三档权限更细，管到具体工具和参数。
   /rule 看全部；/rule add allow sh_run "git *"    以后 git 命令不再弹确认
   /rule add deny sh_run "rm -rf *"               直接禁止，AI 会换方案
   /rule add ask fs_write "*.env"                 即使自动档也每次问
   pattern 对 command/path/url 等参数做通配（* ?），写 re: 开头按正则；判定顺序 禁止 > 每次问 > 放行。
-  删规则 /rule del 规则id；界面状态栏会显示「禁止 N；免确认 N」。
+  删规则 /rule del 规则id；临时不用可以 /rule off 规则id，再 /rule on 恢复。
+  /rule test 工具 {"参数":"值"} 可以先试会命中哪条规则，不真的执行。
+  界面状态栏会显示「禁止 N；免确认 N」；右栏「规则」页能点选增删、启停、测试，不用记命令。
   也可以右键对话里的工具卡片，「以后 某工具 免确认/每次问/禁止」一键加规则。
 事件钩子：在工具前后、每轮结束时跑一条你自己的命令。
   /hook 看全部；/hook add before_tool sh_run "echo %LIZARD_TOOL%"
   /hook add after_tool * "python D:\hook.py"；/hook on|off|del 钩子id
+  after_tool / turn_end 可加 async 异步跑：/hook async 钩子id on；/hook all off 可全局暂停。
+  右栏「规则」页能看钩子列表和最近 12 次运行结果（时间、退出码、耗时、输出）。
   环境变量：LIZARD_EVENT / LIZARD_TOOL / LIZARD_ARGS / LIZARD_OK / LIZARD_TEXT / LIZARD_SESSION。
   before_tool 退出码 2 会拦下这次工具调用（输出就是拦截原因）；超时默认 20 秒，失败只提示不中断。
   钩子是本地命令，和软件同权限，别写来路不明的脚本。

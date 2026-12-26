@@ -33,6 +33,7 @@ from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
 from .sched import SchedPanel
 from .ext import ExtPanel
 from .skills import SkillsPanel
+from .policy import PolicyPanel
 from .plan import PlanPanel
 from .settings import Settings
 from .voice import VoicePanel
@@ -160,6 +161,7 @@ class App(tk.Tk):
         self.sched_panel = SchedPanel(self.nb, self)
         self.ext_panel = ExtPanel(self.nb, self)
         self.skill_panel = SkillsPanel(self.nb, self)
+        self.rules_panel = PolicyPanel(self.nb, self)
         self.work = WorkPanel(self.nb, self)
         self.logs = LogPanel(self.nb, self)
         self.mem = MemoryPanel(self.nb, self)
@@ -173,6 +175,7 @@ class App(tk.Tk):
         self.nb.add(self.voice_panel, text="语音")
         self.nb.add(self.ext_panel, text="扩展")
         self.nb.add(self.skill_panel, text="技能")
+        self.nb.add(self.rules_panel, text="规则")
         self.nb.add(self.logs, text="日志")
         self.nb.add(self.mem, text="记忆")
 
@@ -364,7 +367,7 @@ class App(tk.Tk):
 
     def register_caps(self):
         caps = [
-            ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
+            ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/技能/规则/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
             ("policy_set", "设置权限档位：strict 每次确认 / auto 常规放行 / yolo 全放开，参数 mode", "mode", self._cap_policy, "界面"),
             ("plan_mode", "开关计划模式（只读，先把方案写进计划板），参数 on", "on", self._cap_plan, "界面"),
             ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
@@ -388,7 +391,7 @@ class App(tk.Tk):
             capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
 
     def _cap_panel(self, args):
-        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "日志": self.logs, "记忆": self.mem}
+        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "日志": self.logs, "记忆": self.mem}
         key = (args.get("page") or "").strip()
         w = pages.get(key)
         if w is None:
@@ -560,7 +563,7 @@ class App(tk.Tk):
         return {"ok": True, "text": "热键已设为 %s，%s" % (key, "生效" if self.hotkey_ok else ("没生效：" + (self.hotkey_err or "被占用")))}
 
     def _cap_skill(self, args):
-        self.skill_panel.refresh()
+        self.refresh_admin()
         return {"ok": True, "text": "技能已刷新：%d 个" % len(self.skill_panel.items)}
 
     def cap_action(self, name, args):
@@ -836,7 +839,7 @@ class App(tk.Tk):
             return
         res = ruleslib.add(self.cfg, action, tool, "", "来自对话卡片")
         self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
-        self.skill_panel.refresh()
+        self.refresh_admin()
         self.update_status()
 
     def cap_command(self, arg):
@@ -876,9 +879,19 @@ class App(tk.Tk):
         if not arg:
             return []
         try:
-            return shlex.split(arg, posix=(os.name != "nt"))
+            parts = shlex.split(arg, posix=(os.name != "nt"))
         except Exception:
-            return arg.split()
+            parts = arg.split()
+        out = []
+        for p in parts:
+            if len(p) >= 2 and p[0] == p[-1] and p[0] in ("\"", "'"):
+                p = p[1:-1]
+            out.append(p)
+        return out
+
+    def refresh_admin(self):
+        self.skill_panel.refresh()
+        self.rules_panel.refresh()
 
     def skill_command(self, arg):
         arg = (arg or "").strip()
@@ -890,7 +903,7 @@ class App(tk.Tk):
             self.skill_panel.open_dir()
             return
         if low in ("reload", "refresh"):
-            self.skill_panel.refresh()
+            self.refresh_admin()
             self.chat.append_system("技能已刷新：%d 个。" % len(self.skill_panel.items))
             return
         parts = self._split_args(arg)
@@ -898,7 +911,20 @@ class App(tk.Tk):
             res = skillslib.read(parts[1], self.cfg)
             self.chat.append_system(res.get("text") or "")
             return
-        self.chat.append_system("用法：/skill 列表、/skill open 打开目录、/skill reload 刷新、/skill read 名称 看全文")
+        if parts and parts[0] in ("on", "off") and len(parts) > 1:
+            res = skillslib.toggle(self.cfg, " ".join(parts[1:]), parts[0] == "on")
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.refresh_admin()
+            return
+        if parts and parts[0] in ("del", "rm", "delete") and len(parts) > 1:
+            name = " ".join(parts[1:])
+            if not messagebox.askyesno("删除技能", "删除技能「%s」及整个目录？不可恢复。" % name):
+                return
+            res = skillslib.remove(self.cfg, name)
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.refresh_admin()
+            return
+        self.chat.append_system("用法：/skill 列表、/skill open、/skill reload、/skill read 名称、/skill on|off 名称、/skill del 名称")
 
     def rule_command(self, arg):
         parts = self._split_args(arg)
@@ -913,7 +939,7 @@ class App(tk.Tk):
             pattern = " ".join(parts[3:])
             res = ruleslib.add(self.cfg, parts[1], parts[2], pattern, "")
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
-            self.skill_panel.refresh()
+            self.refresh_admin()
             return
         if sub in ("del", "rm", "delete"):
             if len(parts) < 2:
@@ -921,7 +947,35 @@ class App(tk.Tk):
                 return
             res = ruleslib.remove(self.cfg, parts[1])
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
-            self.skill_panel.refresh()
+            self.refresh_admin()
+            return
+        if sub in ("on", "off"):
+            if len(parts) < 2:
+                self.chat.append_system("用法：/rule on|off 规则id")
+                return
+            res = ruleslib.toggle(self.cfg, parts[1], sub == "on")
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.refresh_admin()
+            return
+        if sub == "test":
+            if len(parts) < 2:
+                self.chat.append_system("用法：/rule test 工具 [args JSON]，例如 /rule test sh_run {\"command\": \"git status\"}")
+                return
+            args = {}
+            tool = parts[1]
+            pos = arg.find(tool)
+            raw = arg[pos + len(tool):].strip() if pos >= 0 else ""
+            if raw:
+                try:
+                    args = json.loads(raw)
+                except Exception:
+                    self.chat.append_system("✗ 后面要跟一个 JSON 对象，例如 {\"command\": \"git status\"}")
+                    return
+                if not isinstance(args, dict):
+                    self.chat.append_system("✗ 后面要跟一个 JSON 对象")
+                    return
+            res = ruleslib.test(self.cfg, parts[1], args)
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
             return
         self.chat.append_system(ruleslib.listing(self.cfg))
 
@@ -933,20 +987,43 @@ class App(tk.Tk):
         sub = parts[0].lower()
         if sub == "add":
             if len(parts) < 4:
-                self.chat.append_system("用法：/hook add before_tool|after_tool|turn_end \"匹配\" \"命令\"")
+                self.chat.append_system("用法：/hook add before_tool|after_tool|turn_end \"匹配\" \"命令\" [超时秒] [async]")
                 return
-            cmd = " ".join(parts[3:])
-            res = hookslib.add(self.cfg, parts[1], parts[2], cmd, 20, "")
+            tail = parts[3:]
+            async_ = False
+            if tail and tail[-1].lower() == "async":
+                async_ = True
+                tail.pop()
+            timeout = 20
+            if len(tail) > 1 and str(tail[-1]).isdigit():
+                timeout = int(tail.pop())
+            res = hookslib.add(self.cfg, parts[1], parts[2], " ".join(tail), timeout, "", async_)
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
-            self.skill_panel.refresh()
+            self.refresh_admin()
             return
         if sub in ("on", "off"):
             if len(parts) < 2:
-                self.chat.append_system("用法：/hook on|off 钩子id")
+                self.chat.append_system("用法：/hook on|off 钩子id（全部开关用 /hook all on|off）")
                 return
             res = hookslib.toggle(self.cfg, parts[1], sub == "on")
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
-            self.skill_panel.refresh()
+            self.refresh_admin()
+            return
+        if sub == "all":
+            if len(parts) < 2:
+                self.chat.append_system("用法：/hook all on|off")
+                return
+            res = hookslib.set_global(self.cfg, parts[1].lower() in ("on", "1", "true", "开"))
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.refresh_admin()
+            return
+        if sub == "async":
+            if len(parts) < 3:
+                self.chat.append_system("用法：/hook async 钩子id on|off")
+                return
+            res = hookslib.toggle_async(self.cfg, parts[1], parts[2].lower() in ("on", "1", "true", "开"))
+            self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
+            self.refresh_admin()
             return
         if sub in ("del", "rm", "delete"):
             if len(parts) < 2:
@@ -954,7 +1031,7 @@ class App(tk.Tk):
                 return
             res = hookslib.remove(self.cfg, parts[1])
             self.chat.append_system(("✓ " if res.get("ok") else "✗ ") + res.get("text", ""))
-            self.skill_panel.refresh()
+            self.refresh_admin()
             return
         self.chat.append_system(hookslib.listing(self.cfg))
 

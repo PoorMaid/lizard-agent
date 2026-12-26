@@ -83,8 +83,10 @@ def entry(parent, width=20, show=None, textvariable=None):
     return tk.Entry(parent, width=width, bg=PANEL2, fg=TEXT, insertbackground=ACCENT, relief="flat", bd=0, highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT, font=FONTS["body"], show=show or "", textvariable=textvariable)
 
 
-def label(parent, text, kind="body", fg=None, bg=None):
-    return tk.Label(parent, text=text, bg=bg or PANEL, fg=fg or TEXT, font=FONTS.get(kind, FONTS["body"]), anchor="w", justify="left")
+def label(parent, text, kind="body", fg=None, bg=None, **kw):
+    kw.setdefault("anchor", "w")
+    kw.setdefault("justify", "left")
+    return tk.Label(parent, text=text, bg=bg or PANEL, fg=fg or TEXT, font=FONTS.get(kind, FONTS["body"]), **kw)
 
 
 def frame(parent, bg=None, **kw):

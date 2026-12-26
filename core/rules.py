@@ -22,7 +22,7 @@ def _cfg_list(cfg):
         tool = str(item.get("tool") or "*").strip() or "*"
         if action not in ACTIONS:
             continue
-        out.append({"id": str(item.get("id") or "") or "r%04x" % (len(out) + 1), "action": action, "tool": tool, "pattern": str(item.get("pattern") or "").strip(), "note": str(item.get("note") or "").strip(), "ts": item.get("ts") or 0})
+        out.append({"id": str(item.get("id") or "") or "r%04x" % (len(out) + 1), "action": action, "tool": tool, "pattern": str(item.get("pattern") or "").strip(), "note": str(item.get("note") or "").strip(), "enabled": bool(item.get("enabled", True)), "ts": item.get("ts") or 0})
     return out
 
 
@@ -37,7 +37,7 @@ def listing(cfg):
         return "还没有权限规则。用 rules_add 或 /rule add allow sh_run \"git *\" 来加。"
     lines = ["权限规则 %d 条（判定顺序：禁止 > 每次问 > 放行）：" % len(rules)]
     for r in rules:
-        lines.append("- [%s] %s %s#%s  %s" % (LABEL[r["action"]], r["tool"], (" %s" % r["pattern"]) if r["pattern"] else "", r["id"], r["note"]))
+        lines.append("- [%s] %s %s#%s%s  %s" % (LABEL[r["action"]], r["tool"], (" %s" % r["pattern"]) if r["pattern"] else "", r["id"], "" if r["enabled"] else "（停用）", r["note"]))
     return "\n".join(lines)
 
 
@@ -82,7 +82,7 @@ def match(cfg, name, args=None):
         return None
     for action in ACTIONS:
         for rule in rules:
-            if rule["action"] != action:
+            if rule["action"] != action or not rule["enabled"]:
                 continue
             if _hit(rule, name, args):
                 return rule
@@ -122,11 +122,16 @@ def add(cfg, action, tool="*", pattern="", note=""):
     rules = _cfg_list(cfg)
     if len(rules) >= MAX_RULES:
         return {"ok": False, "text": "规则最多 %d 条，先删几条" % MAX_RULES}
+    if pattern.startswith("re:"):
+        try:
+            re.compile(pattern[3:])
+        except Exception as e:
+            return {"ok": False, "text": "正则写错了：%s" % str(e)[:120]}
     for r in rules:
         if r["action"] == action and r["tool"] == tool and r["pattern"] == pattern:
             return {"ok": False, "text": "这条规则已经有了：%s" % r["id"]}
     rid = _new_id(rules)
-    rules.append({"id": rid, "action": action, "tool": tool, "pattern": pattern, "note": (note or "").strip(), "ts": int(time.time())})
+    rules.append({"id": rid, "action": action, "tool": tool, "pattern": pattern, "note": (note or "").strip(), "enabled": True, "ts": int(time.time())})
     save_all(cfg, rules)
     return {"ok": True, "text": "已加规则 [%s] %s %s#%s" % (LABEL[action], tool, pattern, rid)}
 
@@ -140,6 +145,31 @@ def remove(cfg, rid):
             save_all(cfg, rules)
             return {"ok": True, "text": "已删规则 #%s" % rid}
     return {"ok": False, "text": "没有这条规则：%s" % rid}
+
+
+def toggle(cfg, rid, on):
+    rid = (rid or "").strip().lstrip("#")
+    rules = _cfg_list(cfg)
+    for r in rules:
+        if r["id"] == rid:
+            r["enabled"] = bool(on)
+            save_all(cfg, rules)
+            return {"ok": True, "text": "规则 #%s 已%s" % (rid, "启用" if on else "停用")}
+    return {"ok": False, "text": "没有这条规则：%s" % rid}
+
+
+def test(cfg, name, args=None):
+    name = (name or "").strip()
+    if not name:
+        return {"ok": False, "text": "要工具名，例如 /rule test sh_run command=\"git status\""}
+    rule = match(cfg, name, args or {})
+    if rule:
+        return {"ok": True, "text": "命中 #%s [%s] %s %s%s" % (rule["id"], LABEL[rule["action"]], rule["tool"], rule["pattern"], ("（%s）" % rule["note"]) if rule["note"] else "")}
+    return {"ok": True, "text": "没有规则命中 %s，按当前权限模式判断。" % name}
+
+
+def items(cfg):
+    return _cfg_list(cfg)
 
 
 def counts(cfg):

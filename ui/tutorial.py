@@ -371,19 +371,24 @@ MCP 资源
 · SKILL.md 开头用 --- 包住 name 和 description，正文写：什么时候用、步骤、命令、注意点、例子。
 · 目录里的 .py / .ps1 / .sh / .bat 可以执行：AI 用 skill_run(名称, 脚本, 参数) 跑，cwd 就是技能目录。
 · AI 遇到新套路可以用 skill_new 自己写一个技能，下次直接复用；坏技能只会报错，不影响别的。
-· 首启没有技能时会自动放一个「文件体检」示例，可以照着改。
+· 首启且目录为空时会放一个「文件体检」示例，只放一次；删了不会再冒出来。
+· 「技能」页可启停、删除：停用后不进提示词、不能跑，但还能看全文。
 
 权限规则（/rule）
 · 比「严格/自动/放开」更细，精确到工具和参数：allow 免确认、ask 每次问、deny 直接禁止。
 · 例：/rule add allow sh_run "git *"；/rule add deny sh_run "rm -rf *"；/rule add ask fs_write "*.env"
 · pattern 对 command、path、url 等参数做通配，写 re: 开头按正则；判定 禁止 > 每次问 > 放行。
-· 规则少而准，别一上来全放开；删掉用 /rule del id。
+· 规则少而准，别一上来全放开；删掉用 /rule del id，临时不用用 /rule off id。
+· /rule test 工具 {"参数":"值"} 可以先试命中，不真的执行。
+· 右栏「规则」页能点选增删、启停、测试；状态栏显示「禁止 N；免确认 N」。
 
 事件钩子（/hook）
 · 在 before_tool / after_tool / turn_end 跑一条命令，能记日志、发通知、做额外检查。
 · 例：/hook add after_tool sh_run "echo %LIZARD_TOOL% >> D:\\agent.log"
 · before_tool 退出码 2 表示拦截，本次工具不会执行；输出会作为原因给 AI。
-· 环境变量带上了事件、工具名、参数、结果、会话，写脚本直接读。"""),
+· 环境变量带上了事件、工具名、参数、结果、会话，写脚本直接读。
+· after_tool / turn_end 可改异步（/hook async 钩子id on），不拖慢对话；/hook all off 全局暂停。
+· 「规则」页能看钩子列表和最近 12 次运行结果，排错不用翻日志。"""),
 ]
 
 

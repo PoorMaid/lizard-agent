@@ -50,6 +50,16 @@ def test_skills():
     ck("skills.save_no_overwrite", again["ok"] is False)
     ran = skills.run("测试技能", "hi.py", cfg=cfg)
     ck("skills.run_new", ran["ok"] and "hi" in ran["text"], ran)
+    ck("skills.off", skills.toggle(cfg, "测试技能", False)["ok"] and skills.run("测试技能", "hi.py", cfg=cfg)["ok"] is False)
+    ck("skills.off_doc", "测试技能" not in skills.doc(cfg) and "停用" in skills.brief(cfg)["text"])
+    ck("skills.on", skills.toggle(cfg, "测试技能", True)["ok"] and skills.run("测试技能", "hi.py", cfg=cfg)["ok"])
+    ck("skills.del", skills.remove(cfg, "测试技能")["ok"] and not any(i["name"] == "测试技能" for i in skills.list_skills(cfg)))
+    bad = skills.save("坏脚本", "", "", "x.txt", "x", cfg)
+    ck("skills.bad_script", bad["ok"] is False and not os.path.exists(os.path.join(d, "skills", "坏脚本")))
+    half = skills.save("半个脚本", "", "", "a.py", "", cfg)
+    ck("skills.script_pair", half["ok"] is False)
+    ck("skills.seed_once", skills.remove(cfg, "文件体检")["ok"] and len(skills.list_skills(cfg)) == 0)
+    ck("skills.seed_force", bool(skills.ensure_example(cfg, force=True)) and len(skills.list_skills(cfg)) == 1)
 
 
 def test_rules():
@@ -67,6 +77,12 @@ def test_rules():
     ck("rules.priority", rules.verdict(cfg, "sh_run", {"command": "rm -rf * && git status"}) == "deny")
     ck("rules.tool_glob", rules.add(cfg, "deny", "mcp__*", "drop")["ok"] and rules.verdict(cfg, "mcp__db__exec", {"command": "drop table"}) == "deny")
     ck("rules.regex", rules.add(cfg, "deny", "sh_run", "re:^curl\\s+http://")["ok"] and rules.verdict(cfg, "sh_run", {"command": "curl http://x"}) == "deny")
+    ck("rules.bad_regex", rules.add(cfg, "deny", "sh_run", "re:([")["ok"] is False)
+    ck("rules.test_hit", "命中" in rules.test(cfg, "sh_run", {"command": "curl http://x"})["text"])
+    ck("rules.test_miss", "没有规则命中" in rules.test(cfg, "sys_info", {})["text"])
+    deny = [r for r in rules._cfg_list(cfg) if r["tool"] == "sh_run" and r["action"] == "deny" and r["pattern"].startswith("re:")][0]
+    ck("rules.toggle", rules.toggle(cfg, deny["id"], False)["ok"] and rules.verdict(cfg, "sh_run", {"command": "curl http://x"}) == "")
+    ck("rules.toggle_on", rules.toggle(cfg, deny["id"], True)["ok"] and rules.verdict(cfg, "sh_run", {"command": "curl http://x"}) == "deny")
     rid = [r for r in rules._cfg_list(cfg) if r["action"] == "ask"][0]["id"]
     ck("rules.remove", rules.remove(cfg, rid)["ok"] and rules.verdict(cfg, "fs_write", {"path": "a/.env"}) == "")
     ck("rules.remove_missing", rules.remove(cfg, "nope")["ok"] is False)
@@ -101,6 +117,16 @@ def test_hooks():
     t = hooks.add(cfg, "turn_end", "*", "echo done")
     ck("hooks.turn_end", t["ok"] and len(hooks.fire(cfg, "turn_end", session="s")) == 1)
     ck("hooks.brief", "✓" in hooks.brief([{"id": "h1", "ok": True, "out": "", "code": 0}]))
+    ck("hooks.recent", len(hooks.recent(5)) >= 1)
+    paused = hooks.set_global(cfg, False)
+    ck("hooks.paused", paused["ok"] and hooks.counts(cfg)["paused"] and hooks.fire(cfg, "turn_end", session="s") == [])
+    ck("hooks.resume", hooks.set_global(cfg, True)["ok"] and hooks.fire(cfg, "turn_end", session="s") != [])
+    a2 = hooks.add(cfg, "after_tool", "fs_read", "echo async", 10, "", True)
+    ck("hooks.async_add", a2["ok"] and "异步" in a2["text"])
+    res = hooks.fire(cfg, "after_tool", "fs_read", {"path": "a"})
+    ck("hooks.async_run", len(res) == 1 and res[0]["async"] is True)
+    b2 = hooks.add(cfg, "before_tool", "*", "echo x", 10, "", True)
+    ck("hooks.async_before_forbidden", b2["ok"] and "异步" not in b2["text"])
 
 
 def test_jobs_rules():
@@ -113,13 +139,19 @@ def test_jobs_rules():
 
 def test_tools():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 54, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 58, len(tools.TOOLS))
     ck("tools.skill_meta", tools.meta_of("skill_run")["risky"] is True)
     ck("tools.skill_list", "文件体检" in tools.run("skill_list", {}, cfg=cfg)["text"])
     ck("tools.rules_add", tools.run("rules_add", {"action": "allow", "tool": "fs_read", "pattern": "*.md"}, cfg=cfg)["ok"])
     ck("tools.rules_list", "fs_read" in tools.run("rules_list", {}, cfg=cfg)["text"])
     ck("tools.hooks_add", tools.run("hooks_add", {"event": "after_tool", "match": "fs_read", "cmd": "echo ok"}, cfg=cfg)["ok"])
     ck("tools.hooks_list", "工具执行后" in tools.run("hooks_list", {}, cfg=cfg)["text"])
+    ck("tools.skill_toggle", tools.run("skill_toggle", {"name": "文件体检", "on": False}, cfg=cfg)["ok"] and "文件体检" not in tools.tool_doc(cfg))
+    ck("tools.skill_toggle_on", tools.run("skill_toggle", {"name": "文件体检", "on": True}, cfg=cfg)["ok"])
+    ck("tools.skill_new_del", tools.run("skill_new", {"name": "临时技能", "description": "d", "body": "b"}, cfg=cfg)["ok"] and tools.run("skill_del", {"name": "临时技能"}, cfg=cfg)["ok"])
+    ck("tools.rules_test", "命中" in tools.run("rules_test", {"tool": "fs_read", "args_json": "{\"path\": \"a.md\"}"}, cfg=cfg)["text"])
+    rid = rules._cfg_list(cfg)[0]["id"]
+    ck("tools.rules_toggle", tools.run("rules_toggle", {"id": rid, "on": False}, cfg=cfg)["ok"])
     doc = tools.tool_doc(cfg)
     ck("tools.doc_skills", "本地技能" in doc and "文件体检" in doc)
 

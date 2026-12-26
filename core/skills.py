@@ -70,6 +70,28 @@ def _cfg_dict(cfg, key, default=None):
     return default if default is not None else {}
 
 
+def _state(cfg):
+    if cfg is None:
+        return {}
+    try:
+        return cfg.sub("skills")
+    except Exception:
+        return {}
+
+
+def _off_list(cfg):
+    st = _state(cfg)
+    off = st.get("off")
+    if not isinstance(off, list):
+        off = []
+        st["off"] = off
+    return off
+
+
+def is_on(cfg, item):
+    return str(item.get("id")) not in [str(x) for x in _off_list(cfg)]
+
+
 def root(cfg=None):
     custom = (_cfg_dict(cfg, "skills").get("dir") or "").strip()
     custom = os.path.expandvars(os.path.expanduser(custom)) if custom else ""
@@ -140,9 +162,15 @@ def _mtime(path):
 
 def ensure_example(cfg=None, force=False):
     base = root(cfg)
+    st = _state(cfg)
     if not force:
+        if st.get("seeded"):
+            return ""
         try:
             if os.listdir(base):
+                st["seeded"] = True
+                if cfg is not None:
+                    cfg.save()
                 return ""
         except Exception:
             return ""
@@ -158,6 +186,9 @@ def ensure_example(cfg=None, force=False):
     except Exception as e:
         LOG.warn("skills", "写示例技能失败：%s" % e)
         return ""
+    st["seeded"] = True
+    if cfg is not None:
+        cfg.save()
     return folder
 
 
@@ -178,6 +209,8 @@ def list_skills(cfg=None, force=False):
             continue
         out.append(_item(folder, name))
     out.sort(key=lambda x: x["name"].lower())
+    for it in out:
+        it["on"] = is_on(cfg, it)
     return out
 
 
@@ -196,7 +229,7 @@ def find(name, cfg=None):
 
 
 def doc(cfg=None):
-    items = list_skills(cfg)
+    items = [i for i in list_skills(cfg) if i["on"]]
     if not items:
         return ""
     lines = ["本地技能（先 skill_read 名称看全文与脚本用法；skill_run 名称 脚本 参数 执行；skill_new 可以教它新技能）："]
@@ -215,9 +248,12 @@ def read(name, cfg=None):
         return {"ok": False, "text": "没有这个技能：%s。现有：%s" % (name, names)}
     if it["err"]:
         return {"ok": False, "text": it["err"]}
-    body = it["body"][:MAX_BODY]
-    head = "【技能】%s\n目录：%s\n脚本：%s\n\n" % (it["name"], it["dir"], "、".join(it["scripts"]) or "（无）")
-    return {"ok": True, "text": head + (body or "（正文为空）")}
+    body = it["body"]
+    cut = len(body) > MAX_BODY
+    body = body[:MAX_BODY]
+    head = "【技能】%s%s\n目录：%s\n脚本：%s\n\n" % (it["name"], "" if it.get("on", True) else "（已停用）", it["dir"], "、".join(it["scripts"]) or "（无）")
+    tail = "\n…（正文超过 %d 字，已截断）" % MAX_BODY if cut else ""
+    return {"ok": True, "text": head + (body or "（正文为空）") + tail}
 
 
 def python_cmd():
@@ -242,7 +278,8 @@ def _cmd_for(path):
         py = python_cmd()
         return (py + [path]) if py else None
     if ext == ".ps1":
-        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path]
+        shell = shutil.which("powershell") or shutil.which("pwsh")
+        return ([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path] if shell else None)
     if ext == ".sh":
         return ["bash", path]
     if ext in (".bat", ".cmd"):
@@ -254,6 +291,8 @@ def run(name, script="", args="", timeout=60, cfg=None):
     it = find(name, cfg)
     if it is None:
         return {"ok": False, "text": "没有这个技能：%s（skill_list 看全部）" % name}
+    if not it.get("on", True):
+        return {"ok": False, "text": "技能「%s」已停用；要跑先 skill_toggle 或 /skill on %s" % (it["name"], it["name"])}
     script = (script or "").strip()
     if not script:
         if len(it["scripts"]) == 1:
@@ -277,7 +316,7 @@ def run(name, script="", args="", timeout=60, cfg=None):
         return {"ok": False, "text": "没有这个脚本：%s（可用：%s）" % (script, "、".join(it["scripts"]) or "无")}
     cmd = _cmd_for(path)
     if not cmd:
-        return {"ok": False, "text": "这个脚本跑不了：%s（系统里找不到 Python，可设环境变量 LIZARD_PYTHON 指向 python.exe）" % script}
+        return {"ok": False, "text": "这个脚本跑不了：%s（缺解释器；.py 可设环境变量 LIZARD_PYTHON 指向 python.exe）" % script}
     try:
         extra = shlex.split(args or "")
     except Exception:
@@ -296,14 +335,25 @@ def run(name, script="", args="", timeout=60, cfg=None):
         return {"ok": False, "text": "技能脚本超时（%ds）：%s" % (timeout, script)}
     except Exception as e:
         return {"ok": False, "text": "技能脚本起不来：%s" % str(e)[:300]}
-    out = (p.stdout or b"").decode("utf-8", "replace").strip()
-    err = (p.stderr or b"").decode("utf-8", "replace").strip()
+    out = _decode(p.stdout).strip()
+    err = _decode(p.stderr).strip()
     text = out
     if err:
         text = (text + "\n[stderr]\n" + err).strip()
     if len(text) > 12000:
         text = text[:12000] + "\n…（后面省略 %d 字）" % (len(text) - 12000)
     return {"ok": p.returncode == 0, "text": "技能 %s / %s 退出码 %d\n%s" % (it["name"], script, p.returncode, text or "（没有输出）")}
+
+
+def _decode(raw):
+    if not raw:
+        return ""
+    for enc in ("utf-8", "gbk"):
+        try:
+            return raw.decode(enc)
+        except Exception:
+            continue
+    return raw.decode("utf-8", "replace")
 
 
 def _safe_folder(name):
@@ -322,24 +372,72 @@ def save(name, description="", body="", script="", script_body="", cfg=None, ove
     path = os.path.join(folder, "SKILL.md")
     if os.path.exists(path) and not overwrite:
         return {"ok": False, "text": "技能「%s」已经有了；要重写就带 overwrite=true" % folder_name}
+    sname = ""
+    if bool((script or "").strip()) != bool((script_body or "").strip()):
+        return {"ok": False, "text": "脚本名和脚本内容要一起给，或者都不给"}
+    if script:
+        raw = (script or "").strip()
+        sname = os.path.basename(raw)
+        if raw != sname or not sname or os.path.splitext(sname)[1].lower() not in EXEC_EXT:
+            return {"ok": False, "text": "脚本要带 .py/.ps1/.sh/.bat/.cmd 后缀，并且不能带路径"}
     try:
         os.makedirs(folder, exist_ok=True)
         text = "---\nname: %s\ndescription: %s\n---\n\n%s\n" % (name, description.strip().replace("\n", " "), (body or "").strip())
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-        if script and script_body:
-            sname = os.path.basename(script)
-            if os.path.splitext(sname)[1].lower() not in EXEC_EXT:
-                return {"ok": False, "text": "脚本后缀要 .py/.ps1/.sh/.bat/.cmd"}
+        if sname and script_body:
             with open(os.path.join(folder, sname), "w", encoding="utf-8") as f:
                 f.write(script_body)
     except Exception as e:
         return {"ok": False, "text": "写技能失败：%s" % str(e)[:300]}
+    st = _state(cfg)
+    st["seeded"] = True
+    if cfg is not None:
+        cfg.save()
     LOG.info("skills", "技能已保存：%s" % folder)
     return {"ok": True, "text": "技能已保存：%s\n目录：%s\n用 skill_read 或 skill_run 试一下。" % (name, folder)}
 
 
+def toggle(cfg, name, on):
+    it = find(name, cfg)
+    if it is None:
+        return {"ok": False, "text": "没有这个技能：%s" % name}
+    off = _off_list(cfg)
+    if on:
+        while it["id"] in off:
+            off.remove(it["id"])
+    elif it["id"] not in off:
+        off.append(it["id"])
+    cfg.save()
+    return {"ok": True, "text": "技能「%s」已%s" % (it["name"], "启用" if on else "停用")}
+
+
+def remove(cfg, name):
+    it = find(name, cfg)
+    if it is None:
+        return {"ok": False, "text": "没有这个技能：%s" % name}
+    base = os.path.realpath(root(cfg))
+    target = os.path.realpath(it["dir"])
+    try:
+        if os.path.commonpath([base, target]) != base or base == target:
+            return {"ok": False, "text": "这个目录不在技能根里，不能删：%s" % target}
+        shutil.rmtree(target)
+    except Exception as e:
+        return {"ok": False, "text": "删不掉：%s" % str(e)[:200]}
+    off = _off_list(cfg)
+    while it["id"] in off:
+        off.remove(it["id"])
+    cfg.save()
+    return {"ok": True, "text": "已删除技能「%s」及目录 %s" % (it["name"], target)}
+
+
+def counts(cfg=None):
+    items = list_skills(cfg)
+    return {"all": len(items), "on": len([i for i in items if i["on"]]), "off": len([i for i in items if not i["on"]])}
+
+
 def brief(cfg=None):
     items = list_skills(cfg)
-    return {"ok": True, "text": "本地技能 %d 个：\n%s" % (len(items), "\n".join("- %s：%s" % (i["name"], i["desc"][:100]) for i in items) if items else "（还没有技能，skill_new 可以教它一个）")}
+    body = "\n".join("- %s%s：%s" % (i["name"], "" if i["on"] else "（停用）", i["desc"][:100]) for i in items)
+    return {"ok": True, "text": "本地技能 %d 个：\n%s" % (len(items), body) if items else "（还没有技能，skill_new 可以教它一个）"}
 
