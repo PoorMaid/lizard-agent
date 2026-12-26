@@ -3,36 +3,13 @@ import re
 import threading
 import time
 
-from . import providers, tools
+from . import errors, prompts, providers, tools
 from .logs import LOG
 from .memory import MEM
 from .runner import Cancel, Runner, limit_text, trim_messages
 
 FENCE_RE = re.compile(r"```(?:lizard|json|tool)?\s*(\{(?:.|\n)*?\})\s*```", re.I)
 RAW_RE = re.compile(r"\{\s*\"tool\"\s*:(?:.|\n)*?\}\s*$", re.I)
-
-SYSTEM_TMPL = """你是「蜥蜴AI Agent」，运行在用户 Windows 电脑上的本地智能体，可以直接操作这台电脑。
-当前时间：{now}
-
-【工具】需要动手时，只输出一个围栏块，里面是 JSON：
-```lizard
-{{"tool":"工具名","args":{{"参数":"值"}}}}
-```
-可用工具：
-{tools}
-
-【规则】
-1. 一次只调一个工具，等观察结果再继续；不要编造工具结果。
-2. 信息够了就直接给答案，不要再调工具。
-3. 中文作答，结论先行，能落地就给可直接执行的路径/命令/步骤。
-4. 删除、覆盖、执行命令会被用户确认；被拒绝就换方案，不要重复同样的调用。
-5. 不要向用户解释这个 JSON 协议本身。
-6. 屏幕内容用 screen_read；长文件用 fs_read 的 offset/limit 分段读。
-7. 你要动手就直接输出围栏块调用工具，绝不能让用户自己复制命令去跑；能查的先去查，别凭印象答。
-
-{memory}
-"""
-
 
 class IO(object):
     def __init__(self):
@@ -65,7 +42,7 @@ class Agent(object):
         mem = MEM.render(user_text, 8)
         summ = MEM.render_summaries(2)
         mem_block = "\n".join(x for x in (mem, summ) if x)
-        return SYSTEM_TMPL.format(now=time.strftime("%Y-%m-%d %H:%M %A"), tools=tools.tool_doc(), memory=mem_block or "【本地记忆】（暂无）")
+        return prompts.agent_system(tools.tool_doc(), mem_block)
 
     def run_turn(self, user_text, attachments=None):
         c = self.io
@@ -75,7 +52,7 @@ class Agent(object):
             if c.on_error:
                 c.on_error("引擎初始化失败：%s" % e)
             return
-        max_chars = int(self.cfg.get("max_input_chars") or 24000)
+        max_chars = self.cfg.get_int("max_input_chars", 24000, 2000, 200000)
         text, cut = limit_text(user_text, max_chars)
         if cut and c.on_step:
             c.on_step({"kind": "note", "title": "输入超长已截断", "detail": "超过 %d 字符" % max_chars, "ok": True})
@@ -85,15 +62,17 @@ class Agent(object):
                 extra.append("【附件 %s】\n%s" % (item.get("name") or "文件", (item.get("text") or "")[:8000]))
             text = text + "\n\n" + "\n\n".join(extra)
         messages = [{"role": "system", "content": self.system_prompt(user_text)}]
-        for m in self.history[-int(self.cfg.get("max_history") or 30):]:
+        for m in self.history[-self.cfg.get_int("max_history", 30, 2, 200):]:
             messages.append({"role": m.get("role", "user"), "content": m.get("content", "")})
         messages.append({"role": "user", "content": text})
         messages, trimmed = trim_messages(messages, max_chars)
         if trimmed and c.on_step:
             c.on_step({"kind": "note", "title": "上下文裁剪", "detail": "超出长度限制，已丢弃较早消息", "ok": True})
 
-        max_steps = max(1, int(self.cfg.get("max_steps") or 8))
+        max_steps = self.cfg.get_int("max_steps", 8, 1, 30)
         final_text = ""
+        seen = {}
+        repeats = 0
         for step in range(max_steps):
             if self.cancel.is_set():
                 if c.on_error:
@@ -133,9 +112,9 @@ class Agent(object):
             except providers.ProviderError as e:
                 if c.on_stream_reset:
                     c.on_stream_reset()
-                hint = "可以点重试；或在设置里换线路" if e.retryable else "检查设置里的引擎配置"
+                info = errors.humanize(e)
                 if c.on_error:
-                    c.on_error("%s\n%s" % (str(e), hint))
+                    c.on_error("%s：%s\n%s" % (info["title"], info["detail"], info["hint"]))
                 return
             cost = time.time() - t0
             raw = buf["text"] or (res.text or "")
@@ -159,6 +138,21 @@ class Agent(object):
             if c.on_tool:
                 c.on_tool({"tool": name, "args": args})
             messages.append({"role": "assistant", "content": raw.strip()})
+            sig = name + "|" + json.dumps(args, ensure_ascii=False, sort_keys=True)[:400]
+            seen[sig] = seen.get(sig, 0) + 1
+            if seen[sig] >= 2:
+                repeats += 1
+                obs = "这一步你刚做过，结果已经在上面。不要重复同样的调用：换参数、换工具，或直接给结论。"
+                ok = False
+                if c.on_step:
+                    c.on_step({"kind": "note", "title": "拦住重复调用 %s" % name, "detail": obs, "ok": False})
+                messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs)})
+                if repeats >= 3:
+                    if c.on_error:
+                        c.on_error("连续重复同样的调用，先停。把需求说细一点或换个说法再试。")
+                    self._remember(user_text, "")
+                    return
+                continue
             meta = tools.TOOLS.get(name)
             if meta is None:
                 ok = False
@@ -180,9 +174,17 @@ class Agent(object):
                 c.on_step({"kind": "tool", "title": "%s %s" % ("✓" if ok else "✗", name or "未命名"), "detail": obs[:1200], "ok": ok})
             messages.append({"role": "user", "content": "【工具观察 %s】\n%s" % (name, obs[:8000])})
             if step == max_steps - 1:
-                if c.on_error:
-                    c.on_error("已达到最大步数 %d，先停在这里。可在设置里调大“最大步数”。" % max_steps)
-                self._remember(user_text, "")
+                tail = self._wrap_up(provider, messages, max_steps)
+                if tail:
+                    if c.on_stream_reset:
+                        c.on_stream_reset()
+                    if c.on_final:
+                        c.on_final(tail)
+                    self._persist(user_text, tail)
+                    self._remember(user_text, tail)
+                elif c.on_error:
+                    c.on_error("已达到最大步数 %d，先停在这里。可在设置里调大「最大步数」。" % max_steps)
+                self._remember(user_text, tail or "")
                 return
 
         if final_text:
@@ -192,6 +194,22 @@ class Agent(object):
             self._remember(user_text, final_text)
         if c.on_usage:
             c.on_usage(dict(self.runner.usage))
+
+    def _wrap_up(self, provider, messages, max_steps):
+        if self.cancel.is_set():
+            return ""
+        msgs = list(messages)
+        msgs.append({"role": "user", "content": "步数到顶了（%d 步）。不要再调工具，直接用中文把目前掌握的结论、已完成的部分、还差什么讲清楚。" % max_steps})
+        try:
+            res = self.runner.call(provider, msgs, on_delta=None, cancel=self.cancel, on_retry=None)
+            text = (getattr(res, "text", "") or "").strip()
+            if text and not self._parse_tool(text):
+                if self.io.on_step:
+                    self.io.on_step({"kind": "note", "title": "步数到顶，已让模型收尾汇总", "detail": text[:300], "ok": True})
+                return text
+        except Exception as e:
+            LOG.warn("agent", "收尾失败：%s" % e)
+        return ""
 
     def _retry_cb(self):
         def cb(n, err, wait):

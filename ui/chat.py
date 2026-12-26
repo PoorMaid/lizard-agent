@@ -36,6 +36,16 @@ class ChatView(tk.Frame):
         self.think_idx = None
         self.think_job = None
         self.think_t0 = 0.0
+        self.max_lines = 3000
+        self.menu = tk.Menu(self, tearoff=0, bg=theme.PANEL2, fg=theme.TEXT, activebackground="#26455c", activeforeground="#ffffff", bd=0)
+        self.menu.add_command(label="复制选中", command=self.copy_sel)
+        self.menu.add_command(label="复制整段回答", command=self.copy_last)
+        self.menu.add_command(label="朗读这段", command=self.read_sel)
+        self.menu.add_separator()
+        self.menu.add_command(label="重试上次", command=lambda: self.app.retry_last())
+        self.menu.add_command(label="清空对话", command=lambda: self.app.clear_chat())
+        self.text.bind("<Button-3>", self.popup)
+        self.text.bind("<Control-c>", lambda e: self.copy_sel())
         self._welcome()
 
     def thinking_start(self):
@@ -85,6 +95,59 @@ class ChatView(tk.Frame):
         self.text.insert("end", "─" * 46 + "\n", "rule")
         self.text.configure(state="disabled")
 
+    def popup(self, e):
+        try:
+            self.menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            self.menu.grab_release()
+
+    def copy_sel(self):
+        try:
+            data = self.text.get("sel.first", "sel.last")
+        except Exception:
+            data = ""
+        if not data:
+            data = getattr(self.app, "last_answer", "") or ""
+        if data:
+            self.clipboard_clear()
+            self.clipboard_append(data)
+            self.app.toast("已复制 %d 字" % len(data))
+        return "break"
+
+    def copy_last(self):
+        data = getattr(self.app, "last_answer", "") or ""
+        if data:
+            self.clipboard_clear()
+            self.clipboard_append(data)
+            self.app.toast("已复制整段回答 %d 字" % len(data))
+
+    def read_sel(self):
+        try:
+            data = self.text.get("sel.first", "sel.last")
+        except Exception:
+            data = ""
+        if not data:
+            data = getattr(self.app, "last_answer", "") or ""
+        if not data:
+            self.app.toast("没有可朗读的内容")
+            return
+        self.app.voice.speak(data[:2000], on_done=lambda r: self.app.q.put(("voice_msg", r)))
+
+    def trim(self, force=False):
+        try:
+            total = int(self.text.index("end-1c").split(".")[0])
+        except Exception:
+            return
+        if total <= self.max_lines:
+            return
+        cut = total - int(self.max_lines * 0.6)
+        try:
+            self.text.configure(state="normal")
+            self.text.delete("1.0", "%d.0" % max(2, cut))
+            self.text.configure(state="disabled")
+        except Exception:
+            pass
+
     def _at_bottom(self):
         try:
             return self.text.yview()[1] > 0.97
@@ -100,6 +163,7 @@ class ChatView(tk.Frame):
             self.text.see("end")
 
     def append_user(self, text, files=None):
+        self.trim()
         self.text.configure(state="normal")
         self.text.insert("end", "你\n", "role_user")
         self.text.insert("end", (text or "") + "\n", "body")
@@ -187,6 +251,7 @@ class ChatView(tk.Frame):
 
     def end_assistant(self, meta=""):
         self.flush_now()
+        self.trim()
         if meta:
             self.insert("\n" + meta + "\n", "meta")
         self.insert("\n", "body")

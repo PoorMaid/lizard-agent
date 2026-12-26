@@ -35,6 +35,7 @@ class StepsPanel(tk.Frame):
         self.detail.configure(state="disabled")
         self.n = 0
         self.data = []
+        self.cap = 400
 
     def add(self, item):
         self.n += 1
@@ -45,6 +46,10 @@ class StepsPanel(tk.Frame):
         if tag:
             self.listbox.itemconfigure("end", foreground=theme.ERR)
         self.data.append(item)
+        if len(self.data) > self.cap:
+            drop = len(self.data) - self.cap
+            self.data = self.data[drop:]
+            self.listbox.delete(0, drop - 1)
         self.listbox.see("end")
 
     def on_select(self, _e=None):
@@ -70,9 +75,14 @@ class WorkPanel(tk.Frame):
     def __init__(self, master, app):
         tk.Frame.__init__(self, master, bg=theme.PANEL)
         self.app = app
-        self.text = theme.text_widget(self, height=18, mono=True)
-        self.text.pack(fill="both", expand=True, padx=theme.px(8), pady=theme.px(8))
+        self.text = theme.text_widget(self, height=16, mono=True)
+        self.text.pack(fill="both", expand=True, padx=theme.px(8), pady=(theme.px(8), theme.px(4)))
         self.text.configure(state="disabled")
+        bar = theme.frame(self)
+        bar.pack(fill="x", padx=theme.px(8), pady=(0, theme.px(8)))
+        theme.button(bar, "复制全过程", self.copy_all, small=True).pack(side="left")
+        theme.button(bar, "导出 .md", self.export, small=True).pack(side="left", padx=theme.px(6))
+        theme.button(bar, "清空", self.clear, small=True).pack(side="right")
         self.turn = 0
 
     def new_turn(self, title):
@@ -96,9 +106,40 @@ class WorkPanel(tk.Frame):
     def end_turn(self, ok=True):
         self.write("└─ " + ("结束" if ok else "中断"))
 
+    def body(self):
+        return self.text.get("1.0", "end").strip()
+
+    def copy_all(self):
+        data = self.body()
+        if not data:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(data)
+        self.app.toast("已复制全过程 %d 字" % len(data))
+
+    def export(self):
+        from tkinter import filedialog
+        import time as _t
+        data = self.body()
+        if not data:
+            self.app.toast("还没有过程可导出")
+            return
+        p = filedialog.asksaveasfilename(defaultextension=".md", initialfile="工作流-%s.md" % _t.strftime("%m%d-%H%M"))
+        if not p:
+            return
+        try:
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("# 蜥蜴AI 任务过程\n\n```\n" + data + "\n```\n")
+            self.app.toast("已导出：" + p)
+        except Exception as e:
+            self.app.toast("导出失败：%s" % e)
+
     def write(self, line):
         self.text.configure(state="normal")
         self.text.insert("end", line + "\n")
+        total = int(self.text.index("end-1c").split(".")[0])
+        if total > 3000:
+            self.text.delete("1.0", "1200.0")
         self.text.see("end")
         self.text.configure(state="disabled")
 
@@ -121,7 +162,9 @@ class LogPanel(tk.Frame):
         bar.pack(fill="x", padx=theme.px(8), pady=(0, theme.px(8)))
         theme.button(bar, "刷新", self.refresh, small=True).pack(side="left")
         theme.button(bar, "打开日志目录", self.open_dir, small=True).pack(side="left", padx=theme.px(6))
+        theme.button(bar, "复制日志", self.copy_all, small=True).pack(side="left", padx=theme.px(6))
         theme.label(bar, "实时运行日志", "tiny", fg=theme.DIM).pack(side="right")
+        self.pos = None
         self.refresh()
         self.auto()
 
@@ -130,17 +173,41 @@ class LogPanel(tk.Frame):
             self.refresh()
         except Exception:
             pass
-        self.after(4000, self.auto)
+        self.after(3000, self.auto)
+
+    def _tag(self, line):
+        if "[ERR]" in line:
+            return ("err",)
+        if "[WARN]" in line:
+            return ("warn",)
+        return ()
 
     def refresh(self):
         from core.logs import LOG
+        buf = list(LOG.buf)
         self.text.configure(state="normal")
-        self.text.delete("1.0", "end")
-        for line in LOG.tail(400):
-            tag = ("err",) if "[ERR]" in line else (("warn",) if "[WARN]" in line else ())
-            self.text.insert("end", line + "\n", tag)
+        if self.pos is None or len(buf) < self.pos:
+            self.text.delete("1.0", "end")
+            chunk = buf[-400:]
+            self.pos = len(buf)
+        else:
+            chunk = buf[self.pos:]
+            self.pos = len(buf)
+        for line in chunk:
+            self.text.insert("end", line + "\n", self._tag(line))
+        total = int(self.text.index("end-1c").split(".")[0])
+        if total > 1200:
+            self.text.delete("1.0", "%d.0" % (total - 1000))
         self.text.see("end")
         self.text.configure(state="disabled")
+
+    def copy_all(self):
+        data = self.text.get("1.0", "end").strip()
+        if not data:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(data)
+        self.app.toast("已复制日志 %d 行" % len(data.splitlines()))
 
     def open_dir(self):
         import os

@@ -1,4 +1,5 @@
 import fnmatch
+import inspect
 import json
 import os
 import re
@@ -287,11 +288,69 @@ def img_gen(prompt="", width=1024, height=1024, name=""):
     return {"ok": True, "text": "图片已生成：%s（%dx%d，%.0f KB）" % (out, width, height, len(r.content) / 1024.0), "path": out}
 
 
+def fs_mkdir(path):
+    p = os.path.expandvars(os.path.expanduser(path or ""))
+    if not p:
+        return {"ok": False, "text": "要给目录路径"}
+    try:
+        os.makedirs(p, exist_ok=True)
+        return {"ok": True, "text": "已创建目录：%s" % p}
+    except Exception as e:
+        return {"ok": False, "text": "建目录失败：" + short_err(e)}
+
+
+def doc_read(path, max_chars=20000):
+    p = os.path.expandvars(os.path.expanduser(path or ""))
+    if not os.path.isfile(p):
+        return {"ok": False, "text": "文件不存在：%s" % p}
+    low = p.lower()
+    try:
+        n = int(max_chars)
+    except Exception:
+        n = 20000
+    if low.endswith(".docx"):
+        try:
+            import docx
+        except Exception:
+            return {"ok": False, "text": "缺 python-docx，无法读 .docx；可先用 fs_read 读 .txt/.md"}
+        try:
+            d = docx.Document(p)
+            parts = [x.text for x in d.paragraphs if x.text.strip()]
+            for tb in d.tables:
+                for row in tb.rows:
+                    parts.append(" | ".join(c.text.strip() for c in row.cells))
+            text = "\n".join(parts)[:n]
+            return {"ok": True, "text": "【Word %d 段】\n%s" % (len(parts), text)}
+        except Exception as e:
+            return {"ok": False, "text": "读 Word 失败：" + short_err(e)}
+    if low.endswith(".pdf"):
+        try:
+            from pypdf import PdfReader
+        except Exception:
+            return {"ok": False, "text": "缺 pypdf，无法读 .pdf"}
+        try:
+            rd = PdfReader(p)
+            out = []
+            used = 0
+            for i, page in enumerate(rd.pages):
+                t = page.extract_text() or ""
+                out.append("--- 第 %d 页 ---\n%s" % (i + 1, t))
+                used += len(t)
+                if used >= n:
+                    break
+            return {"ok": True, "text": "【PDF %d 页】\n%s" % (len(rd.pages), "\n".join(out)[:n])}
+        except Exception as e:
+            return {"ok": False, "text": "读 PDF 失败：" + short_err(e)}
+    return {"ok": False, "text": "只支持 .docx / .pdf；其它文本用 fs_read"}
+
+
 TOOLS = {
     "fs_list": {"desc": "列出目录内容，参数 path", "risky": False, "fn": fs_list, "args": "path"},
     "fs_read": {"desc": "分段读文件，参数 path, offset(0开始), limit(行数)", "risky": False, "fn": fs_read, "args": "path, offset, limit"},
     "fs_write": {"desc": "写文件，参数 path, content, mode(append|overwrite)", "risky": True, "fn": fs_write, "args": "path, content, mode"},
     "fs_search": {"desc": "按正则搜目录文本，参数 root, pattern, glob", "risky": False, "fn": fs_search, "args": "root, pattern, glob"},
+    "fs_mkdir": {"desc": "新建目录（含多级），参数 path", "risky": False, "fn": fs_mkdir, "args": "path"},
+    "doc_read": {"desc": "读 Word(.docx) 或 PDF 的正文，参数 path, max_chars", "risky": False, "fn": doc_read, "args": "path, max_chars"},
     "sh_run": {"desc": "执行系统命令，参数 command, cwd, timeout", "risky": True, "fn": sh_run, "args": "command, cwd, timeout"},
     "clip_get": {"desc": "读剪贴板", "risky": False, "fn": lambda: {"ok": True, "text": _clip_get()}, "args": ""},
     "clip_set": {"desc": "写剪贴板，参数 text", "risky": False, "fn": lambda text="": {"ok": _clip_set(text), "text": "已写入剪贴板"}, "args": "text"},
@@ -323,9 +382,24 @@ def run(name, args, allow_shell=True, allow_write=True):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
+    dropped = []
     try:
-        if name in ("fs_list", "fs_read", "fs_write", "fs_search", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen"):
-            return fn(**kwargs)
+        params = inspect.signature(fn).parameters
+        if not any(p.kind == p.VAR_KEYWORD for p in params.values()):
+            for k in list(kwargs.keys()):
+                if k not in params:
+                    dropped.append(k)
+                    kwargs.pop(k)
+    except Exception:
+        params = {}
+    try:
+        note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
+        if name in ("fs_list", "fs_read", "fs_write", "fs_search", "fs_mkdir", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen"):
+            out = fn(**kwargs)
+            if note and isinstance(out, dict) and out.get("text"):
+                out = dict(out)
+                out["text"] = note + out["text"]
+            return out
         return fn()
     except TypeError as e:
         return {"ok": False, "text": "参数不对（%s）：%s" % (e, json.dumps(kwargs, ensure_ascii=False)[:300])}

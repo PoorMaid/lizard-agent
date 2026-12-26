@@ -1,16 +1,20 @@
 import json
 import os
 import threading
+import time
 
 
 APP_NAME = "LizardAgent"
+CONFIG_VERSION = 3
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
 CFG_PATH = os.path.join(ROOT, "config.json")
+TITLES_PATH = os.path.join(ROOT, "titles.json")
 MEM_PATH = os.path.join(ROOT, "memory.json")
 
 DEFAULTS = {
+    "config_version": CONFIG_VERSION,
     "provider": "pollinations",
     "model": "openai-fast",
     "temperature": 0.6,
@@ -40,6 +44,8 @@ DEFAULTS = {
     },
     "voice": {"tts": "edge", "name": "zh-CN-XiaoxiaoNeural", "rate": 0, "auto_read": False},
     "asr": {"rms": 300, "window": 2.5},
+    "asr_rms": 300,
+    "ui": {"max_lines": 3000, "log_keep": 1200},
     "custom": {"base_url": "", "key": "", "model": ""},
     "inject": {
         "name": "自定义网页注入",
@@ -68,6 +74,7 @@ class Store(object):
         ensure_dirs()
         self.data = json.loads(json.dumps(DEFAULTS))
         self._load()
+        self.migrate()
 
     def _load(self):
         try:
@@ -97,9 +104,125 @@ class Store(object):
         with self.lock:
             return self.data.get(key, default)
 
+    def get_int(self, key, default=0, lo=None, hi=None):
+        try:
+            v = int(float(self.get(key, default)))
+        except Exception:
+            v = int(default)
+        if lo is not None and v < lo:
+            v = lo
+        if hi is not None and v > hi:
+            v = hi
+        return v
+
+    def get_float(self, key, default=0.0, lo=None, hi=None):
+        try:
+            v = float(self.get(key, default))
+        except Exception:
+            v = float(default)
+        if lo is not None and v < lo:
+            v = lo
+        if hi is not None and v > hi:
+            v = hi
+        return v
+
+    def get_bool(self, key, default=False):
+        v = self.get(key, default)
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in ("1", "true", "yes", "on")
+        try:
+            return bool(int(v))
+        except Exception:
+            return bool(v)
+
+    def get_str(self, key, default=""):
+        v = self.get(key, default)
+        if v is None:
+            return default
+        return str(v)
+
+    def get_dict(self, key):
+        v = self.get(key)
+        if isinstance(v, dict):
+            return v
+        v = {}
+        self.set(key, v)
+        return v
+
+    def validate(self):
+        issues = []
+        limits = {
+            "max_steps": (1, 30, 8),
+            "max_input_chars": (2000, 200000, 24000),
+            "max_history": (2, 200, 30),
+            "max_tokens": (200, 8000, 1400),
+            "retries": (0, 6, 2),
+            "timeout_connect": (5, 120, 15),
+            "timeout_read": (20, 600, 180),
+        }
+        for key, (lo, hi, dv) in limits.items():
+            raw = self.get(key, dv)
+            try:
+                v = int(float(raw))
+            except Exception:
+                self.set(key, dv)
+                issues.append("%s 不是数字，已恢复默认 %s" % (key, dv))
+                continue
+            if v < lo or v > hi:
+                v2 = max(lo, min(hi, v))
+                self.set(key, v2)
+                issues.append("%s=%s 超出范围，已收敛到 %s" % (key, v, v2))
+        raw_t = self.get("temperature", 0.6)
+        try:
+            float(raw_t)
+        except Exception:
+            self.set("temperature", 0.6)
+            issues.append("temperature 不是数字，已恢复 0.6")
+        temp = self.get_float("temperature", 0.6, 0.0, 2.0)
+        self.set("temperature", round(temp, 2))
+        if (self.get("provider") or "") not in ("pollinations", "gptme", "chagpt", "custom", "inject"):
+            self.set("provider", "pollinations")
+            issues.append("未知线路，已回到 Pollinations")
+        if (self.get("mode") or "solo") not in ("solo", "fleet"):
+            self.set("mode", "solo")
+            issues.append("未知模式，已回到单脑")
+        fe = self.get_dict("fleet")
+        try:
+            n = int(fe.get("max_workers") or 3)
+        except Exception:
+            n = 3
+        fe["max_workers"] = max(1, min(6, n))
+        if issues:
+            self.save()
+        return issues
+
     def set(self, key, value):
         with self.lock:
             self.data[key] = value
+
+    def migrate(self):
+        ver = 0
+        try:
+            ver = int(self.get("config_version") or 0)
+        except Exception:
+            ver = 0
+        if ver >= CONFIG_VERSION:
+            return []
+        changed = []
+        for key, val in DEFAULTS.items():
+            if key not in self.data:
+                self.data[key] = json.loads(json.dumps(val))
+                changed.append(key)
+            elif isinstance(val, dict) and isinstance(self.data.get(key), dict):
+                for k2, v2 in val.items():
+                    if k2 not in self.data[key]:
+                        self.data[key][k2] = json.loads(json.dumps(v2))
+                        changed.append("%s.%s" % (key, k2))
+        self.data["config_version"] = CONFIG_VERSION
+        self.save()
+        return changed
 
     def sub(self, key):
         with self.lock:
@@ -111,10 +234,87 @@ class Store(object):
 
 
 class Sessions(object):
-    def __init__(self, root=SESSION_DIR):
+    def __init__(self, root=SESSION_DIR, titles=TITLES_PATH):
         self.root = root
+        self.titles_path = titles
         ensure_dirs()
+        try:
+            os.makedirs(self.root, exist_ok=True)
+        except Exception:
+            pass
         self.lock = threading.RLock()
+        self._titles = None
+
+    def titles(self):
+        with self.lock:
+            if self._titles is None:
+                try:
+                    with open(self.titles_path, "r", encoding="utf-8") as f:
+                        self._titles = json.load(f)
+                except Exception:
+                    self._titles = {}
+            return self._titles
+
+    def rename(self, sid, title):
+        with self.lock:
+            t = self.titles()
+            t[sid] = (title or "").strip()[:40]
+            tmp = self.titles_path + ".tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(t, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, self.titles_path)
+            except Exception:
+                pass
+            self._titles = t
+
+    def title_of(self, sid, fallback=""):
+        return (self.titles().get(sid) or fallback or sid)
+
+    def search(self, q, limit=80):
+        q = (q or "").strip().lower()
+        items = self.list()
+        if not q:
+            return items[:limit]
+        out = []
+        for it in items:
+            hit = q in (it.get("title") or "").lower()
+            if not hit:
+                try:
+                    with open(self.path(it["id"]), "r", encoding="utf-8") as f:
+                        for line in f:
+                            if q in line.lower():
+                                hit = True
+                                break
+                except Exception:
+                    pass
+            if hit:
+                out.append(it)
+            if len(out) >= limit:
+                break
+        return out
+
+    def export_md(self, sid, path):
+        recs = self.load(sid)
+        title = self.title_of(sid)
+        lines = ["# %s" % title, "", "导出时间：%s" % time.strftime("%Y-%m-%d %H:%M"), ""]
+        for r in recs:
+            role = r.get("role")
+            text = (r.get("text") or "").strip()
+            if not text:
+                continue
+            if role == "user":
+                lines.append("## 我")
+            elif role == "assistant":
+                lines.append("## 蜥蜴AI")
+            else:
+                lines.append("## %s" % role)
+            lines.append("")
+            lines.append(text)
+            lines.append("")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        return path
 
     def path(self, sid):
         return os.path.join(self.root, sid + ".jsonl")
@@ -139,7 +339,8 @@ class Sessions(object):
                                 continue
                             if rec.get("role") == "user":
                                 title = (rec.get("text") or "").strip().splitlines()[0][:40]
-                out.append({"id": name[:-6], "title": title or name[:-6], "msgs": count, "mtime": mtime})
+                sid = name[:-6]
+                out.append({"id": sid, "title": self.title_of(sid, title or sid), "msgs": count, "mtime": mtime})
         except Exception:
             pass
         out.sort(key=lambda x: -x["mtime"])

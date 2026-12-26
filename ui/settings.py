@@ -123,7 +123,7 @@ class Settings(tk.Toplevel):
             text = "\n".join("%s  %s%s" % (r.get("name"), r.get("tier") or "", "  [视觉]" if r.get("vision") else "") for r in rows[:40])
             self.ui(lambda: self.write_test("可用模型：\n" + text))
 
-        threading.Thread(target=work, daemon=True).start()
+        self.app.tasks.spawn("settings_models", lambda cancel: work(), exclusive=True)
 
     def write_test(self, text):
         self.test_out.configure(state="normal")
@@ -145,7 +145,7 @@ class Settings(tk.Toplevel):
                 msg = "失败 ✗\n" + str(e)
             self.ui(lambda: self.write_test(msg))
 
-        threading.Thread(target=work, daemon=True).start()
+        self.app.tasks.spawn("settings_test", lambda cancel: work(), exclusive=True)
 
     def build_inject(self):
         p = self.tab_inject
@@ -191,7 +191,7 @@ class Settings(tk.Toplevel):
             text = webprobe.render_probe(res)
             self.ui(lambda: (self.probe_out.delete("1.0", "end"), self.probe_out.insert("1.0", text)))
 
-        threading.Thread(target=work, daemon=True).start()
+        self.app.tasks.spawn("webprobe", lambda cancel: work(), exclusive=True)
 
     def build_behavior(self):
         p = self.tab_behavior

@@ -4,29 +4,9 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import engines, providers
+from . import engines, errors, prompts, providers
 from .logs import LOG
 from .runner import Cancel, limit_text
-
-PLAN_SYS = """你是编队主脑，负责把用户任务拆成可以并行推进的子任务。
-只输出一个 JSON，不要任何解释：
-{"steps":[{"role":"角色名","goal":"这一路要产出的具体内容"}]}
-规则：拆 {n} 路；每路互相独立、可同时做、合起来能覆盖整个任务；角色要具体（如调研/反例/方案/代码/校验/文案）；goal 一句话说清产出物。"""
-
-WORK_SYS = """你是编队里的一名执行者。
-角色：{role}
-你的目标：{goal}
-用户原始需求：{task}
-
-要求：中文，结论先行，直接给可用的内容；不要复述需求，不要客套，不要问问题；控制在 600 字内；需要分点时用短句列表。"""
-
-MERGE_SYS = """你是编队主脑，负责把多路执行结果合并成一份最终交付。
-规则：
-1. 只保留有用内容，去掉重复。
-2. 多路冲突时选更可靠的一路，并在末尾用一行「分歧」说明谁和谁不一致、你采信哪边。
-3. 结构清晰：一句话结论 → 要点 → 可直接执行的步骤或代码。
-4. 不要出现「A路/B路/工人」这类内部称呼，读起来像一个人写的。
-5. 用户要中文就给中文。"""
 
 BAD_ROLES = ("", "worker", "assistant", "助手")
 
@@ -165,7 +145,7 @@ class Fleet(object):
 
     def _plan(self, task, ws):
         n = len(ws)
-        msgs = [{"role": "system", "content": PLAN_SYS.replace("{n}", str(n))}, {"role": "user", "content": task[:4000]}]
+        msgs = [{"role": "system", "content": prompts.fleet_plan(n)}, {"role": "user", "content": task[:4000]}]
         steps = []
         try:
             head = self._best()
@@ -245,7 +225,7 @@ class Fleet(object):
                     return
                 self._event(kind="worker_delta", tag=tag, text=p)
 
-            msgs = [{"role": "system", "content": WORK_SYS.format(role=step["role"], goal=step["goal"], task=text[:6000])}]
+            msgs = [{"role": "system", "content": prompts.fleet_work(step["role"], step["goal"], text[:6000])}]
             t0 = time.time()
             try:
                 res, used = self._call_with_failover(w, msgs, on_delta=delta, tag=tag)
@@ -263,6 +243,7 @@ class Fleet(object):
         if not good:
             if self.io.on_error:
                 self.io.on_error("编队全部失败：%s" % "；".join((str(x) for x in results if x)))
+                LOG.err("fleet", "全部路径失败")
             return
 
         blocks = []
@@ -271,7 +252,7 @@ class Fleet(object):
                 continue
             blocks.append("【%s｜%s】\n%s" % (r["role"], r["engine"], r["text"][:4000]))
         merge_msgs = [
-            {"role": "system", "content": MERGE_SYS},
+            {"role": "system", "content": prompts.fleet_merge()},
             {"role": "user", "content": "用户需求：\n%s\n\n多路产出：\n%s" % (text[:6000], "\n\n".join(blocks))},
         ]
         main = self._best()

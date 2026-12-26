@@ -13,6 +13,7 @@ from core import asr
 from core import voice as voicelib
 from core.memory import MEM
 from core.runner import Runner
+from core.tasks import TaskManager
 from . import theme
 from .approve import ApproveDialog
 from .chat import ChatView, Composer
@@ -29,6 +30,7 @@ class App(tk.Tk):
     def __init__(self):
         tk.Tk.__init__(self)
         self.cfg = Store()
+        self.cfg_issues = self.cfg.validate()
         self.voice = voicelib.bind(self.cfg)
         self.sessions = Sessions()
         theme.init_scale(self)
@@ -43,16 +45,21 @@ class App(tk.Tk):
         self.geometry("%dx%d" % (theme.px(gw), theme.px(gh)))
         self.minsize(theme.px(1000), theme.px(620))
         self.q = queue.Queue()
+        self.tasks = TaskManager(on_event=lambda ev: self.q.put(("task_ev", ev)))
         self.agent = None
         self.session_id = None
         self.worker = None
         self.busy = False
+        self.sess_query = ""
         self.history = []
         self.toast_job = None
         self.build()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(60, self.pump)
         LOG.info("app", "启动完成 线路=%s 模型=%s 缩放=%.2f" % (self.cfg.get("provider"), self.cfg.get("model"), theme.SCALE))
+        if self.cfg_issues:
+            LOG.warn("config", "；".join(self.cfg_issues))
+            self.chat.append_system("配置已自动修正：" + "；".join(self.cfg_issues[:3]))
         self.check_engine()
 
     def build(self):
@@ -81,14 +88,24 @@ class App(tk.Tk):
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
         theme.label(side, "会话", "small", fg=theme.SUB, bg=theme.PANEL2).pack(anchor="w", padx=theme.px(12), pady=(theme.px(10), theme.px(4)))
+        qrow = theme.frame(side, bg=theme.PANEL2)
+        qrow.pack(fill="x", padx=theme.px(6), pady=(0, theme.px(4)))
+        self.sess_q = theme.entry(qrow, width=10)
+        self.sess_q.pack(fill="x", ipady=theme.px(2))
+        self.sess_q.bind("<Return>", lambda e: self.refresh_sessions())
         self.sess_list = tk.Listbox(side, bg=theme.PANEL2, fg=theme.TEXT, selectbackground="#26455c", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
         self.sess_list.pack(fill="both", expand=True, padx=theme.px(6))
         self.sess_list.bind("<<ListboxSelect>>", self.on_session_pick)
         srow = theme.frame(side, bg=theme.PANEL2)
         srow.pack(fill="x", padx=theme.px(6), pady=theme.px(8))
         theme.button(srow, "新建", self.new_session, small=True).pack(side="left")
-        theme.button(srow, "删除", self.del_session, small=True, kind="danger").pack(side="left", padx=theme.px(6))
+        theme.button(srow, "删除", self.del_session, small=True, kind="danger").pack(side="left", padx=theme.px(4))
         theme.button(srow, "刷新", self.refresh_sessions, small=True).pack(side="right")
+        srow2 = theme.frame(side, bg=theme.PANEL2)
+        srow2.pack(fill="x", padx=theme.px(6), pady=(0, theme.px(8)))
+        theme.button(srow2, "改名", self.rename_session, small=True).pack(side="left")
+        theme.button(srow2, "导出", self.export_session, small=True).pack(side="left", padx=theme.px(4))
+        theme.button(srow2, "搜索", self.refresh_sessions, small=True).pack(side="right")
 
         center = theme.frame(body, bg=theme.BG)
         center.pack(side="left", fill="both", expand=True)
@@ -148,7 +165,8 @@ class App(tk.Tk):
             u = {"calls": 0, "retries": 0, "seconds": 0.0}
         avg = (u["seconds"] / u["calls"]) if u.get("calls") else 0.0
         mode = "编队" if (self.cfg.get("mode") or "solo").lower() == "fleet" else "单脑"
-        self.status_lbl.configure(text="%s · 调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条" % (mode, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all())))
+        act = len(self.tasks.active())
+        self.status_lbl.configure(text="%s · 调用 %d 次 · 重试 %d · 平均 %.1fs · 步骤 %d · 记忆 %d 条 · 后台 %d" % (mode, u.get("calls", 0), u.get("retries", 0), avg, len(self.steps.data), len(MEM.all()), act))
 
     def toast(self, text, ms=2600):
         self.toast_lbl.configure(text=text)
@@ -165,11 +183,57 @@ class App(tk.Tk):
     def open_tutorial(self):
         Tutorial(self)
 
-    def refresh_sessions(self):
-        self.sess_items = self.sessions.list()
+    def refresh_sessions(self, _e=None):
+        try:
+            self.sess_query = self.sess_q.get().strip()
+        except Exception:
+            self.sess_query = ""
+        self.sess_items = self.sessions.search(self.sess_query) if self.sess_query else self.sessions.list()
         self.sess_list.delete(0, "end")
         for s in self.sess_items:
             self.sess_list.insert("end", "%s  (%d)" % (s["title"][:22], s["msgs"]))
+        if self.sess_query:
+            self.toast("找到 %d 个会话" % len(self.sess_items))
+
+    def current_sid(self):
+        sel = self.sess_list.curselection()
+        if sel and sel[0] < len(self.sess_items):
+            return self.sess_items[sel[0]]["id"]
+        return self.session_id
+
+    def rename_session(self):
+        sid = self.current_sid()
+        if not sid:
+            self.toast("先选一个会话")
+            return
+        from tkinter import simpledialog
+        cur = self.sessions.title_of(sid)
+        name = simpledialog.askstring("会话改名", "新名字（12 字内最好看）", initialvalue=cur, parent=self)
+        if name is None:
+            return
+        name = name.strip()
+        if not name:
+            self.toast("名字不能为空")
+            return
+        self.sessions.rename(sid, name)
+        self.refresh_sessions()
+        self.toast("已改名")
+
+    def export_session(self):
+        sid = self.current_sid()
+        if not sid:
+            self.toast("先选一个会话")
+            return
+        from tkinter import filedialog
+        default = "%s.md" % self.sessions.title_of(sid).replace("/", "_").replace("\\", "_")[:30]
+        p = filedialog.asksaveasfilename(defaultextension=".md", initialfile=default, filetypes=[("Markdown", "*.md"), ("文本", "*.txt")])
+        if not p:
+            return
+        try:
+            self.sessions.export_md(sid, p)
+            self.toast("已导出：%s" % os.path.basename(p))
+        except Exception as e:
+            self.chat.append_error("导出失败：%s" % e)
 
     def refresh_memory(self):
         self.mem.reload()
@@ -291,30 +355,18 @@ class App(tk.Tk):
             self.fleet_panel.clear()
             fleet = self.fleet
 
-            def work():
-                try:
-                    fleet.run(text, attachments)
-                except Exception as e:
-                    self.q.put(("error", "编队未捕获异常：%s: %s" % (type(e).__name__, e)))
-                finally:
-                    self.q.put(("end", None))
+            def work(cancel):
+                fleet.run(text, attachments)
 
-            self.worker = threading.Thread(target=work, daemon=True)
-            self.worker.start()
+            self.worker = self.tasks.spawn("send", work, exclusive=True)
             return
         self.agent = Agent(self.cfg, history=self.history, io=io, runner=Runner(self.cfg))
         agent = self.agent
 
-        def work():
-            try:
-                agent.run_turn(text, attachments)
-            except Exception as e:
-                self.q.put(("error", "未捕获异常：%s: %s" % (type(e).__name__, e)))
-            finally:
-                self.q.put(("end", None))
+        def work(cancel):
+            agent.run_turn(text, attachments)
 
-        self.worker = threading.Thread(target=work, daemon=True)
-        self.worker.start()
+        self.worker = self.tasks.spawn("send", work, exclusive=True)
 
     def approve_blocking(self, name, args):
         evt = threading.Event()
@@ -324,6 +376,7 @@ class App(tk.Tk):
         return box["v"]
 
     def stop(self):
+        self.tasks.cancel("send")
         if self.agent:
             self.agent.stop()
         if getattr(self, "fleet", None):
@@ -374,22 +427,28 @@ class App(tk.Tk):
         if not getattr(self, "mic_on", False):
             return
         from core import asr as asrmod
+        if self.tasks.alive("mic"):
+            self.after(600, self.mic_tick)
+            return
         pcm = self.rec.snapshot()
         need = int(16000 * 2 * self.mic_win)
         if len(pcm) - self.mic_done >= need:
             seg = pcm[self.mic_done:]
-            self.mic_done = len(pcm)
-            th = 300
+            th = self.cfg.get_int("asr_rms", 300, 50, 5000)
             try:
-                th = int(float((self.cfg.get("asr") or {}).get("rms") or 300))
+                th = int(float((self.cfg.get("asr") or {}).get("rms") or th))
             except Exception:
-                th = 300
+                pass
             if asrmod.rms(seg) >= th:
-                def work(seg=seg):
-                    txt = self.mic_recognizer.transcribe(seg)
+                self.mic_done = len(pcm)
+                rec = self.mic_recognizer
+
+                def work(cancel, seg=seg):
+                    txt = rec.transcribe(seg)
                     if txt:
                         self.q.put(("mic_text", txt))
-                threading.Thread(target=work, daemon=True).start()
+
+                self.tasks.spawn("mic", work, exclusive=True)
         self.after(600, self.mic_tick)
 
     def mic_stop_now(self):
@@ -408,12 +467,16 @@ class App(tk.Tk):
                 pass
         self.composer.set_mic(False)
         if rest and len(rest) > 16000:
-            def work():
-                txt = self.mic_recognizer.transcribe(rest)
+            rec = self.mic_recognizer
+
+            def work(cancel):
+                txt = rec.transcribe(rest)
                 if txt:
                     self.q.put(("mic_text", txt))
                 self.q.put(("mic_state", "已停止"))
-            threading.Thread(target=work, daemon=True).start()
+
+            if self.tasks.spawn("mic", work) is None:
+                self.q.put(("mic_state", "上一段还在转写"))
         else:
             self.q.put(("mic_state", "已停止"))
 
@@ -532,10 +595,26 @@ class App(tk.Tk):
                     self.chat.append_warn("已拒绝 %s" % name)
 
             ApproveDialog(self, name, args, done)
+        elif kind == "task_ev":
+            self.on_task_ev(payload)
         elif kind == "end":
             self.chat.thinking_stop()
             self.busy = False
             self.composer.set_busy(False)
+            self.update_status()
+
+    def on_task_ev(self, ev):
+        typ = ev.get("type")
+        name = ev.get("name")
+        if typ == "task_end" and not ev.get("ok"):
+            if name == "send":
+                self.chat.stream_reset()
+                self.chat.append_error(ev.get("text") or "任务失败")
+                self.work.end_turn(False)
+        elif typ == "task_done":
+            self.tasks.cleanup()
+            if name == "send":
+                self.handle("end", None)
             self.update_status()
 
     def on_close(self):
@@ -546,6 +625,10 @@ class App(tk.Tk):
             pass
         if self.agent:
             self.agent.stop()
+        if getattr(self, "fleet", None):
+            self.fleet.stop()
+        self.tasks.cancel_all()
+        self.tasks.join_all(1.5)
         self.destroy()
 
 

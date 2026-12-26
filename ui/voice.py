@@ -95,6 +95,7 @@ class VoicePanel(tk.Frame):
         except Exception:
             ac["rms"] = 300
         self.cfg.set("asr", ac)
+        self.cfg.set("asr_rms", ac.get("rms") or 300)
         self.cfg.save()
 
     def text_of(self):
@@ -134,7 +135,7 @@ class VoicePanel(tk.Frame):
             except Exception as e:
                 self.app.q.put(("voice_gen", {"ok": False, "err": str(e)[:160]}))
 
-        threading.Thread(target=work, daemon=True).start()
+        self.app.tasks.spawn("voice_gen", lambda cancel: work(), exclusive=True)
 
     def on_gen(self, r):
         if r.get("ok"):
@@ -179,11 +180,12 @@ class VoicePanel(tk.Frame):
             if total:
                 self.app.q.put(("asr_prog", (name, have, total)))
 
-        def work():
+        def work(_c=None):
             r = asr.download_model(on_progress=prog, cancel=cancel)
             self.app.q.put(("asr_done", r))
 
-        threading.Thread(target=work, daemon=True).start()
+        if self.app.tasks.spawn("asr_dl", work, exclusive=True) is None:
+            self.say("已经在下载了")
 
     def on_prog(self, payload):
         name, have, total = payload
@@ -215,7 +217,10 @@ class VoicePanel(tk.Frame):
             text = asr.shared().transcribe(pcm)
             self.app.q.put(("mic_test", {"ok": True, "level": level, "text": text, "bytes": len(pcm)}))
 
-        threading.Thread(target=work, daemon=True).start()
+        def job(cancel):
+            work()
+
+        self.app.tasks.spawn("mic_test", job, exclusive=True)
 
     def on_mic_test(self, r):
         if not r.get("ok"):

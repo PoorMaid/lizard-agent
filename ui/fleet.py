@@ -80,7 +80,7 @@ class FleetPanel(tk.Frame):
         for eid in engines.ORDER:
             self.status[eid].configure(text="测试中…", fg=theme.WARN)
 
-        def work():
+        def work(cancel=None):
             for eid in engines.ORDER:
                 if not self.vars[eid].get():
                     self.app.q.put(("fleet_ping", {"id": eid, "ok": False, "skip": True}))
@@ -88,7 +88,7 @@ class FleetPanel(tk.Frame):
                 r = engines.ping(eid, self.cfg, self.model_vars[eid].get().strip() or None, timeout=40)
                 self.app.q.put(("fleet_ping", r))
 
-        threading.Thread(target=work, daemon=True).start()
+        self.app.tasks.spawn("fleet_ping", work, exclusive=True)
 
     def apply_ping(self, r):
         st = self.status.get(r.get("id"))

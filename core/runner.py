@@ -38,14 +38,21 @@ class Limiter(object):
         self.last = time.time()
 
 
+SHARED_LIMITER = Limiter(0.0)
+
+
 class Runner(object):
     def __init__(self, cfg):
         self.cfg = cfg
-        self.limiter = Limiter(cfg.get("min_interval") or 0.0)
+        try:
+            SHARED_LIMITER.interval = max(0.0, float(cfg.get("min_interval") or 0.0))
+        except Exception:
+            SHARED_LIMITER.interval = 0.0
+        self.limiter = SHARED_LIMITER
         self.usage = {"calls": 0, "fails": 0, "retries": 0, "prompt_chars": 0, "reply_chars": 0, "seconds": 0.0}
 
     def call(self, provider, messages, on_delta=None, cancel=None, on_retry=None):
-        retries = int(self.cfg.get("retries") or 0)
+        retries = self.cfg.get_int("retries", 2, 0, 6)
         attempt = 0
         last = None
         while attempt <= retries:
