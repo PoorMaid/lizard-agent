@@ -285,7 +285,7 @@ class MemoryPanel(tk.Frame):
         self.listbox.delete(0, "end")
         for f in self.items:
             tags = ("#" + ",".join(f.get("tags") or [])) if f.get("tags") else ""
-            self.listbox.insert("end", "%s %s" % ((f.get("text") or "")[:70], tags))
+            self.listbox.insert("end", "%s %s" % ((f.get("text") or "")[:42], tags))
 
     def add_memory(self):
         from core.memory import MEM
