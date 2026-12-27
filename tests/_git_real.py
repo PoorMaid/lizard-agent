@@ -16,10 +16,12 @@ def main():
         return 2
     version = rows[0]["version"]
     res = gitenv.install(version, on_progress=lambda stage, pct, text: print("progress", stage, pct, text))
-    print("install", res)
+    print("install", str(res)[:500].encode("ascii", "replace").decode("ascii"))
     if not res.get("ok"):
         return 3
-    exe = gitenv.installed()[0]["path"] if gitenv.installed() else ""
+    rows = gitenv.installed()
+    print("installed", [(x.get("version"), x.get("source"), x.get("path")) for x in rows])
+    exe = rows[0]["path"] if rows else ""
     print("exe", exe)
     p = subprocess.run([exe, "--version"], capture_output=True, text=True)
     print("version", p.returncode, p.stdout.strip(), p.stderr.strip()[:200])
