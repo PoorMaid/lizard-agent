@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, git as gitlib, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
+from . import asr, git as gitlib, gitenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 

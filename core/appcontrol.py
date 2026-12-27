@@ -4,7 +4,7 @@ import os
 import platform
 import sys
 
-from . import components, nodeenv, pythonenv
+from . import components, gitenv, nodeenv, pythonenv
 from .config import CFG_PATH, DEFAULTS, LOG_DIR, ROOT
 from .logs import LOG
 
@@ -273,6 +273,11 @@ def app_info():
         data["node"] = (nodes[0]["version"] + " " + nodes[0]["path"]) if nodes else "未检测到"
     except Exception as e:
         data["node"] = "检查失败：%s" % str(e)[:80]
+    try:
+        gits = gitenv.installed()
+        data["git"] = (gits[0]["version"] + " " + gits[0]["path"]) if gits else "未检测到"
+    except Exception as e:
+        data["git"] = "检查失败：%s" % str(e)[:80]
     return {"ok": True, "text": json.dumps(data, ensure_ascii=False, indent=1)}
 
 

@@ -1,7 +1,7 @@
 import os
 import shutil
 
-from . import asr, screen, skills
+from . import asr, gitenv, screen, skills
 from .logs import LOG
 
 CATALOG = [
@@ -25,6 +25,13 @@ CATALOG = [
         "size": "几 KB",
         "desc": "在技能目录放一个可运行的示例（文件体检），用来学格式，也方便让 AI 照样子扩展。",
         "can_remove": False,
+    },
+    {
+        "id": "git",
+        "name": "Git 运行时（MinGit）",
+        "size": "约 50MB",
+        "desc": "让 Git 状态、差异、提交和 AI 的 Git 操作可用；便携版解压到数据目录，不需要管理员，不覆盖系统 Git。",
+        "can_remove": True,
     },
 ]
 
@@ -73,8 +80,18 @@ def _skills_status(cfg=None):
     return {"id": "skills", "installed": ok, "detail": detail, "supported": True, "can_install": True, "can_remove": False}
 
 
+def _git_status(cfg=None):
+    rows = gitenv.installed()
+    portable_rows = [x for x in rows if x.get("source") == "便携运行时"]
+    if rows:
+        detail = "已安装 %d 个：%s" % (len(rows), "、".join(x.get("version") or "?" for x in rows[:4]))
+    else:
+        detail = "未安装"
+    return {"id": "git", "installed": bool(rows), "detail": detail, "supported": os.name == "nt", "can_install": os.name == "nt", "can_remove": bool(portable_rows)}
+
+
 def status(cfg=None):
-    return [_asr_status(cfg), _ocr_status(cfg), _skills_status(cfg)]
+    return [_asr_status(cfg), _ocr_status(cfg), _skills_status(cfg), _git_status(cfg)]
 
 
 def _emit(progress, cid, **ev):
@@ -115,6 +132,15 @@ def install(cid, cfg=None, progress=None, cancel=None):
         if r.get("ok"):
             _emit(progress, cid, stage="done", pct=100, text="OCR 语言包安装完成")
         return r
+    if cid == "git":
+        def prog(stage, pct, text):
+            _emit(progress, cid, stage=stage, pct=pct, text=text)
+        r = gitenv.install(on_progress=prog, cancel=cancel)
+        if r.get("cancelled"):
+            return {"ok": False, "cancelled": True, "text": "已取消"}
+        if r.get("ok"):
+            _emit(progress, cid, stage="done", pct=100, text="Git 运行时安装完成")
+        return r
     if cid == "skills":
         folder = skills.ensure_example(cfg, force=True)
         if not folder:
@@ -125,6 +151,8 @@ def install(cid, cfg=None, progress=None, cancel=None):
 
 
 def remove(cid, cfg=None):
+    if cid == "git":
+        return gitenv.remove()
     if cid == "asr":
         asr.unload()
         try:

@@ -1,0 +1,60 @@
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from core import components, gitenv
+
+FAILED = []
+
+
+def ck(name, ok, detail=""):
+    if ok:
+        print("PASS " + name)
+    else:
+        print("FAIL " + name + (" " + str(detail) if detail else ""))
+        FAILED.append(name)
+
+
+def main():
+    ck("git.clean", gitenv.clean_version("v2.56.1.2") == "2.56.1.2")
+    ck("git.valid", gitenv.valid_version("2.56.1.2") and gitenv.valid_version("2.56") and not gitenv.valid_version("2.x"))
+    html = '<a href="/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip">x</a><a href="/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-busybox-64-bit.zip">y</a>'
+    rows = gitenv._parse_assets(html, "v2.56.1.windows.2")
+    ck("git.parse_assets", len(rows) == 1 and rows[0]["version"] == "2.56.1.2" and rows[0]["url"].endswith("MinGit-2.56.1.2-64-bit.zip"), rows)
+    ck("git.installed_list", isinstance(gitenv.installed(), list))
+    ck("git.brief", "Git" in gitenv.brief([]))
+    if os.name != "nt":
+        ck("git.install_windows_only", gitenv.install("2.56.1.2")["ok"] is False)
+    old = (gitenv.RUNTIME, gitenv.IS_WIN, gitenv._probe, gitenv._download, gitenv.resolve)
+    runtime = tempfile.mkdtemp()
+    fake = os.path.join(tempfile.mkdtemp(), "mingit.zip")
+    with zipfile.ZipFile(fake, "w") as z:
+        z.writestr("cmd/git.exe", b"fake")
+    try:
+        gitenv.RUNTIME = runtime
+        gitenv.IS_WIN = True
+        gitenv._probe = lambda p: "2.0.0" if str(p).lower().endswith("git.exe") and os.path.exists(p) else ""
+        gitenv._download = lambda url, path, on_progress=None, cancel=None: (shutil.copy(fake, path) and True, "")
+        gitenv.resolve = lambda version="": ({"version": "2.0.0", "url": "http://example/x.zip"}, "")
+        res = gitenv.install("2.0.0")
+        ck("git.install_fake", res.get("ok") and os.path.isfile(os.path.join(runtime, "2.0.0", "cmd", "git.exe")), res)
+    finally:
+        gitenv.RUNTIME, gitenv.IS_WIN, gitenv._probe, gitenv._download, gitenv.resolve = old
+    cat = [x["id"] for x in components.catalog()]
+    ck("git.component", "git" in cat)
+    ck("git.status", "git" in [x["id"] for x in components.status({})])
+    if FAILED:
+        print("失败 %d 项" % len(FAILED))
+        return 1
+    print("全部通过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

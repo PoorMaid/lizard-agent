@@ -17,13 +17,14 @@ def ck(name, cond, extra=""):
 
 def main():
     cat = components.catalog()
-    ck("catalog.ids", [x["id"] for x in cat] == ["asr", "ocr", "skills"], cat)
+    ck("catalog.ids", [x["id"] for x in cat] == ["asr", "ocr", "skills", "git"], cat)
     ck("catalog.copy", cat is not components.CATALOG)
     rows = components.status({})
     ids = [r["id"] for r in rows]
-    ck("status.ids", ids == ["asr", "ocr", "skills"], ids)
+    ck("status.ids", ids == ["asr", "ocr", "skills", "git"], ids)
     ck("status.fields", all("installed" in r and "detail" in r and "can_install" in r for r in rows))
     ck("install.unknown", components.install("nope", {})["ok"] is False)
+    ck("install.git_linux", components.install("git", {})["ok"] is False if os.name != "nt" else True)
     ck("remove.ocr", components.remove("ocr", {})["ok"] is False)
     ck("asr.verify", asr.model_ready() == asr.verify_model())
     ck("ocr.unsupported", (rows[1]["supported"] is False) if os.name != "nt" else True)

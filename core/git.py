@@ -38,7 +38,7 @@ def _git():
 def _run(args, cwd="", timeout=60, max_chars=16000):
     exe = _git()
     if not exe:
-        return {"ok": False, "text": "没有找到 git。请先安装 Git for Windows / git，并确认 git 在 PATH 里。"}
+        return {"ok": False, "text": "没有找到 git。右栏「组件」可一键安装便携 Git（MinGit），不需要管理员；也可以装 Git for Windows。"}
     root = _cwd(cwd)
     if not os.path.isdir(root):
         return {"ok": False, "text": "目录不存在：%s" % root}

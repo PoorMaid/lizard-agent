@@ -110,7 +110,7 @@ class ComponentsPanel(tk.Frame):
             card["install"].configure(state="normal" if supported and not card["active"] else "disabled")
             card["install"].configure(text="修复" if installed and cid == "skills" else ("重新安装" if installed else "安装"))
             card["remove"].configure(state="normal" if r.get("can_remove") and supported and not card["active"] else "disabled")
-        self.note.configure(text="%d/%d 已就绪；安装位置在数据目录，可随时删除语音模型释放空间。" % (on, len(self.cards)), fg=theme.DIM)
+        self.note.configure(text="%d/%d 已就绪；安装位置在数据目录，语音模型和便携 Git 可随时删除释放空间。" % (on, len(self.cards)), fg=theme.DIM)
         if self.pending:
             self.pending = False
             self.refresh()
@@ -152,7 +152,7 @@ class ComponentsPanel(tk.Frame):
         if self.app.tasks.alive("component:all"):
             self.app.toast("批量安装还在跑")
             return
-        if not messagebox.askyesno("安装全部组件", "会依次安装离线语音识别、Windows 中文 OCR 和本地技能示例。\n语音模型约 240MB，OCR 会弹管理员确认。继续吗？", parent=self):
+        if not messagebox.askyesno("安装全部组件", "会依次安装离线语音识别、Windows 中文 OCR、本地技能示例和便携 Git。\n语音模型约 240MB，Git 约 50MB，OCR 会弹管理员确认。继续吗？", parent=self):
             return
         self.say("开始批量安装")
         self.note.configure(text="批量安装中…", fg=theme.WARN)
