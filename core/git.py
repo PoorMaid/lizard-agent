@@ -5,12 +5,30 @@ import subprocess
 from . import workspace
 
 
+def _real(path):
+    try:
+        return os.path.normcase(os.path.realpath(os.path.abspath(str(path or ""))))
+    except Exception:
+        return os.path.normcase(os.path.abspath(str(path or "")))
+
+
+def _rel(target, root):
+    target = _real(target)
+    root = _real(root)
+    if target == root:
+        return "."
+    rel = os.path.relpath(target, root)
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return None
+    return rel
+
+
 def _cwd(path=""):
     raw = str(path or "").strip()
     if raw:
-        p = workspace.resolve(raw)
+        p = os.path.realpath(workspace.resolve(raw))
         return os.path.dirname(p) if os.path.isfile(p) else p
-    return workspace.workdir() or os.getcwd()
+    return os.path.realpath(workspace.workdir() or os.getcwd())
 
 
 def _git():
@@ -48,7 +66,7 @@ def _repo_check(cwd):
     if not res.get("ok"):
         return None, res
     lines = [x.strip() for x in (res.get("text") or "").splitlines() if x.strip()]
-    root = lines[0] if lines else ""
+    root = os.path.realpath(lines[0]) if lines else ""
     return root or None, None
 
 
@@ -85,9 +103,11 @@ def diff(path="", staged=False, stat=False, max_chars=12000):
     if staged:
         args.append("--cached")
     if path:
-        target = workspace.resolve(str(path))
-        if target != os.path.abspath(root):
-            args.extend(["--", os.path.relpath(target, root)])
+        rel = _rel(workspace.resolve(str(path)), root)
+        if rel is None:
+            return {"ok": False, "text": "路径不在仓库里：%s" % workspace.resolve(str(path))}
+        if rel != ".":
+            args.extend(["--", rel])
     res = _run(args, root, timeout=60, max_chars=max_chars)
     if res.get("ok") and str(res.get("text") or "").strip() in ("", "（没有输出）"):
         res["text"] = "没有差异（工作区或暂存区和 HEAD 一致）。"
@@ -109,9 +129,11 @@ def show(rev="HEAD", path="", max_chars=8000):
     target = str(rev or "HEAD").strip() or "HEAD"
     args = ["show", "--no-color", "--stat", "--patch", target]
     if path:
-        p = workspace.resolve(str(path))
-        if p != os.path.abspath(root):
-            args.extend(["--", os.path.relpath(p, root)])
+        rel = _rel(workspace.resolve(str(path)), root)
+        if rel is None:
+            return {"ok": False, "text": "路径不在仓库里：%s" % workspace.resolve(str(path))}
+        if rel != ".":
+            args.extend(["--", rel])
     return _run(args, root, timeout=60, max_chars=max_chars)
 
 
@@ -128,7 +150,9 @@ def add(path="."):
         return {"ok": False, "text": "这里不是 Git 仓库，或 git 不可用：\n" + (bad.get("text") or "")}
     target = str(path or ".").strip() or "."
     target = root if target.lower() in ("all", "-a", "*") else workspace.resolve(target)
-    rel = "." if target == os.path.abspath(root) else os.path.relpath(target, root)
+    rel = _rel(target, root)
+    if rel is None:
+        return {"ok": False, "text": "路径不在仓库里：%s" % target}
     return _run(["add", "--", rel], root, timeout=60)
 
 
