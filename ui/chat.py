@@ -648,6 +648,10 @@ class Composer(tk.Frame):
             self._add_file(p, "image")
         self.render_chips()
 
+    def add_path(self, p, kind="text"):
+        self._add_file(p, kind)
+        self.render_chips()
+
     def _add_file(self, p, kind="text"):
         try:
             size = os.path.getsize(p)

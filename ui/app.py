@@ -29,6 +29,7 @@ from . import theme
 from .approve import ApproveDialog
 from .ask import AskDialog
 from .chat import ChatView, Composer
+from .files import FilesPanel
 from .fleet import FleetPanel
 from .panels import StepsPanel, WorkPanel, LogPanel, MemoryPanel, style_ttk
 from .sched import SchedPanel
@@ -171,6 +172,7 @@ class App(tk.Tk):
         self.nb = Inspector(rightbox)
         self.nb.pack(fill="both", expand=True)
         self.steps = StepsPanel(self.nb.body, self)
+        self.file_panel = FilesPanel(self.nb.body, self)
         self.plan_panel = PlanPanel(self.nb.body, self)
         self.sched_panel = SchedPanel(self.nb.body, self)
         self.ext_panel = ExtPanel(self.nb.body, self)
@@ -185,6 +187,7 @@ class App(tk.Tk):
         self.fleet_panel = FleetPanel(self.nb.body, self)
         self.voice_panel = VoicePanel(self.nb.body, self)
         self.nb.add(self.steps, "步骤")
+        self.nb.add(self.file_panel, "文件")
         self.nb.add(self.plan_panel, "计划")
         self.nb.add(self.sched_panel, "定时")
         self.nb.add(self.work, "工作流")
@@ -266,8 +269,22 @@ class App(tk.Tk):
 
     def on_config_saved(self):
         self.check_engine()
+        try:
+            wd = (self.cfg.get("workdir") or "").strip()
+            if wd and wd != self.file_panel.root:
+                self.file_panel.set_root(wd)
+        except Exception:
+            pass
         self.update_status()
         self.toast("设置已保存")
+
+    def attach_path(self, path):
+        p = str(path or "").strip()
+        if not p or not os.path.isfile(p):
+            self.toast("文件不存在：%s" % p[:80])
+            return
+        self.composer.add_path(p)
+        self.composer.text.focus_set()
 
     def update_status(self):
         if self.agent is not None:
@@ -567,7 +584,7 @@ class App(tk.Tk):
 
     def register_caps(self):
         caps = [
-            ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/技能/规则/检查点/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
+            ("panel", "切换右栏页签：步骤/文件/计划/定时/工作流/编队/语音/扩展/技能/规则/检查点/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
             ("policy_set", "设置权限档位：strict 每次确认 / auto 常规放行 / yolo 全放开，参数 mode", "mode", self._cap_policy, "界面", True),
             ("plan_mode", "开关计划模式（只读，先把方案写进计划板），参数 on", "on", self._cap_plan, "界面"),
             ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
@@ -597,7 +614,7 @@ class App(tk.Tk):
         return self._ui_sync(self._panel_now, args)
 
     def _panel_now(self, args):
-        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem, "诊断": self.diag_panel, "组件": self.comp_panel}
+        pages = {"步骤": self.steps, "文件": self.file_panel, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem, "诊断": self.diag_panel, "组件": self.comp_panel}
         key = (args.get("page") or "").strip()
         w = pages.get(key)
         if w is None:
