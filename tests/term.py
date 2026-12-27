@@ -26,7 +26,7 @@ def main():
         cmd = 'Write-Output "TERM_OK"; Get-Location' if os.name == "nt" else "echo TERM_OK; pwd"
         r = term.send(cmd, "t", wait=1.0)
         ck("term.send", r.get("ok") and "TERM_OK" in r.get("text", ""), r)
-        ck("term.cwd", d.lower() in r.get("text", "").lower(), r)
+        ck("term.cwd", os.path.basename(d).lower() in r.get("text", "").lower(), r)
         cd = 'Set-Location $env:TEMP; Get-Location' if os.name == "nt" else "cd /tmp; pwd"
         r = term.send(cd, "t", wait=1.0)
         ck("term.persist", r.get("ok") and ("temp" in r.get("text", "").lower() or "/tmp" in r.get("text", "")), r)

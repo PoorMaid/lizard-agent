@@ -28,22 +28,16 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          python tests/unit.py
-          python tests/taskrun.py
-          python tests/verify.py
-          python tests/recovery.py
-          python tests/git.py
-          python tests/flow.py
-          python tests/flowgraph.py
-          python tests/loop.py
-          python tests/term.py
-          python tests/mcp.py
-          python tests/schedule.py
-          python tests/plugins.py
-          python tests/update.py
-          python tests/caps.py
-          python tests/ext.py
-          python tests/components.py
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components")
+          $failed = @()
+          foreach ($t in $tests) {
+            python "tests/$t.py"
+            if ($LASTEXITCODE -ne 0) { $failed += $t }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Error ("回归失败：" + ($failed -join "、"))
+            exit 1
+          }
 
       - name: build
         run: |
@@ -74,7 +68,7 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.10
+            蜥蜴AI Agent · Windows 单文件版 v1.14.11
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。
 
