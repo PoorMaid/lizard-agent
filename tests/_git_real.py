@@ -15,17 +15,23 @@ def main():
         print("NO_CATALOG")
         return 2
     version = rows[0]["version"]
-    res = gitenv.install(version, on_progress=lambda stage, pct, text: print("progress", stage, pct, text))
-    print("install", str(res)[:500].encode("ascii", "replace").decode("ascii"))
+    res = gitenv.install(version)
+    print("install_ok", res.get("ok"), res.get("version"), res.get("path"))
     if not res.get("ok"):
+        with open("git_real_error.txt", "w", encoding="utf-8") as f:
+            f.write(str(res))
         return 3
     rows = gitenv.installed()
-    print("installed", [(x.get("version"), x.get("source"), x.get("path")) for x in rows])
-    exe = rows[0]["path"] if rows else ""
+    print("installed_count", len(rows))
+    for x in rows:
+        print("row", x.get("version"), x.get("path"), "portable", str(x.get("path") or "").startswith(gitenv.RUNTIME))
+    portable = [x for x in rows if str(x.get("path") or "").startswith(gitenv.RUNTIME)]
+    print("portable_count", len(portable))
+    exe = portable[0]["path"] if portable else (rows[0]["path"] if rows else "")
     print("exe", exe)
     p = subprocess.run([exe, "--version"], capture_output=True, text=True)
     print("version", p.returncode, p.stdout.strip(), p.stderr.strip()[:200])
-    return 0 if p.returncode == 0 else 4
+    return 0 if p.returncode == 0 and portable else 4
 
 
 if __name__ == "__main__":
