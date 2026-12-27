@@ -648,9 +648,15 @@ class Composer(tk.Frame):
             self._add_file(p, "image")
         self.render_chips()
 
-    def add_path(self, p, kind="text"):
-        self._add_file(p, kind)
+    def add_paths(self, paths, kind="text"):
+        if isinstance(paths, str):
+            paths = [paths]
+        for p in paths:
+            self._add_file(p, kind)
         self.render_chips()
+
+    def add_path(self, p, kind="text"):
+        self.add_paths([p], kind)
 
     def _add_file(self, p, kind="text"):
         try:

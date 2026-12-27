@@ -279,13 +279,19 @@ class App(tk.Tk):
         self.update_status()
         self.toast("设置已保存")
 
-    def attach_path(self, path):
-        p = str(path or "").strip()
-        if not p or not os.path.isfile(p):
-            self.toast("文件不存在：%s" % p[:80])
+    def attach_paths(self, paths):
+        if isinstance(paths, str):
+            paths = [paths]
+        items = [str(p or "").strip() for p in (paths or [])]
+        items = [p for p in items if p and os.path.isfile(p)]
+        if not items:
+            self.toast("没有可附加的文件")
             return
-        self.composer.add_path(p)
+        self.composer.add_paths(items)
         self.composer.text.focus_set()
+
+    def attach_path(self, path):
+        self.attach_paths([path])
 
     def update_status(self):
         if self.agent is not None:

@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.19"
+VERSION = "1.14.20"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -54,8 +54,10 @@ def selftest(with_ui=False):
                 raise RuntimeError("文件页缺失")
             if len(app.nb.pages) != 15:
                 raise RuntimeError("右栏页签数量错误：%d" % len(app.nb.pages))
-            if not hasattr(app.composer, "add_path"):
+            if not hasattr(app.composer, "add_path") or not hasattr(app.composer, "add_paths"):
                 raise RuntimeError("输入栏缺少附件入口")
+            if not hasattr(app, "attach_paths"):
+                raise RuntimeError("应用缺少批量附件入口")
             from core import capabilities
             if not capabilities.get("policy_set") or not capabilities.get("policy_set").get("risky"):
                 raise RuntimeError("权限切换没有走确认")

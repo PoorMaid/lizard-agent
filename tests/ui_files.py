@@ -19,6 +19,9 @@ class FakeApp:
     def attach_path(self, path):
         self.attached.append(path)
 
+    def attach_paths(self, paths):
+        self.attached.extend(paths)
+
 
 def main():
     d = tempfile.mkdtemp(prefix="lizard-files-")
@@ -28,10 +31,29 @@ def main():
     with open(os.path.join(d, "b.py"), "w", encoding="utf-8") as f:
         f.write("print(1)")
     try:
-        from ui.files import list_children
+        from ui.files import list_children, search_tree
         rows, err = list_children(d)
         if err or len(rows) != 3 or rows[0]["name"] != "子目录" or not rows[0]["dir"]:
             print("文件页目录排序/识别错误：%r %r" % (rows, err))
+            return 1
+        sd = tempfile.mkdtemp(prefix="lizard-search-")
+        os.mkdir(os.path.join(sd, "nested"))
+        with open(os.path.join(sd, "nested", "deep-note.txt"), "w", encoding="utf-8") as f:
+            f.write("deep")
+        hits, stop = search_tree(sd, "deep-note")
+        if len(hits) != 1 or not hits[0]["path"].endswith("deep-note.txt") or stop:
+            print("文件页搜索错误：%r %r" % (hits, stop))
+            return 1
+        hits, stop = search_tree(sd, "deep-note", limit=0)
+        if hits:
+            print("文件页搜索上限错误")
+            return 1
+        import threading
+        ev = threading.Event()
+        ev.set()
+        hits, stop = search_tree(sd, "deep-note", cancel=ev)
+        if stop != "已取消":
+            print("文件页搜索取消错误：%r" % (stop,))
             return 1
     except Exception as e:
         print("文件页列表函数错误：%s" % e)
@@ -76,12 +98,12 @@ def main():
         print("空目录不应有伪子项")
         return 1
     files = [i for i in items if not panel.paths[i]["dir"]]
-    panel.tree.selection_set(files[0])
+    panel.tree.selection_set(files)
     panel.tree.focus(files[0])
     panel.use_file(True)
     root.update()
-    if not app.attached or not app.attached[0].endswith(".txt"):
-        print("附到输入栏失败：%r" % (app.attached,))
+    if len(app.attached) != 2 or not app.attached[0].endswith(".txt") or not app.attached[1].endswith(".py"):
+        print("批量附到输入栏失败：%r" % (app.attached,))
         return 1
     panel.tree.selection_set(files[1])
     panel.tree.focus(files[1])
