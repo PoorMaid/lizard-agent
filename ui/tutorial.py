@@ -258,6 +258,7 @@ AI 也能直接操作：
 · app_action 打开设置、环境、数据目录、日志，刷新界面或弹提示。
 · python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；env_status 一次看 Python/Node/Git 的全貌；要一次装齐缺的就用 env_bootstrap。
 · 装好后 python_run 能直接运行代码或脚本：code/file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版。
+· 项目依赖：deps_scan 先看 requirements.txt / package.json / go.mod / Cargo.toml / pom.xml / build.gradle / Gemfile / composer.json 会执行什么，deps_install 逐条装；缺运行时先装运行时，不猜包管理器。
 · 改配置和装 Python 会弹确认；拒绝就说明影响，不要绕开。"""),
     ("rules", "16. 项目规则与工作目录", """设置 → 行为 → 工作目录：填一个项目根目录，它会默认在这下面干活。
 同一页点「规则」，会打开 AGENTS.md：

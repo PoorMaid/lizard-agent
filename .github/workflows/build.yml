@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "proc")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -68,7 +68,7 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.30
+            蜥蜴AI Agent · Windows 单文件版 v1.14.31
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
@@ -82,5 +82,6 @@ jobs:
             - 新增 env_bootstrap：一次只补齐缺失的 Python / Node.js / Git，设置页「一键补齐缺失」带进度和停止；Python / Node.js 安装互斥锁避免并发写坏运行时
             - 下载层收口到 netfile：Python / Node.js / Git 共用超时、进度、取消、完整性校验与响应关闭，修掉非 200 响应未关闭的连接泄漏
             - 诊断页 Git 检测改用 gitenv，便携 Git 已装但不在 PATH 时也能正确识别
-            - 内置工具 97 个；Windows 构建先跑 24 套回归，再跑 exe 自检（含运行环境总览与一键补齐控件）
+            - 新增 deps_scan / deps_install：识别常见项目依赖文件，按固定包管理器命令安装并汇总输出；缺少运行时先提示，不猜包管理器
+            - 内置工具 99 个；Windows 构建先跑 25 套回归，再跑 exe 自检（含运行环境总览与一键补齐控件）
             - 双击运行，无安装；命令执行与写文件默认逐次确认

@@ -63,7 +63,7 @@ def main():
     ck("git.tools", all(x in tools.TOOLS for x in ("git_versions", "git_list", "git_install")))
     ck("git.group", all(x in toolgroups.GROUPS["系统"] for x in ("git_versions", "git_list", "git_install")))
     ck("git.policy", "git_install" in policy.ALWAYS_ASK)
-    ck("git.count", len(tools.TOOLS) == 97, len(tools.TOOLS))
+    ck("git.count", len(tools.TOOLS) == 99, len(tools.TOOLS))
     gitenv.LOCK.acquire()
     try:
         ck("git.lock", gitenv.install("2.56.1.2").get("ok") is False)

@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from . import appcontrol, capabilities, checkpoints, diff, git as gitlib, hooks, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
+from . import appcontrol, capabilities, checkpoints, deps, diff, git as gitlib, hooks, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -1091,6 +1091,14 @@ def env_bootstrap():
     return appcontrol.env_bootstrap()
 
 
+def deps_scan(path="."):
+    return deps.detect(path)
+
+
+def deps_install(path=".", timeout=900):
+    return deps.install(path, timeout)
+
+
 def component_list(cfg=None):
     return appcontrol.component_list(cfg)
 
@@ -1193,6 +1201,8 @@ TOOLS = {
     "git_install": {"desc": "安装 Git for Windows MinGit 便携版到数据目录；version 可写 2.56.1.2，不填装最新；不需要管理员", "risky": True, "fn": git_install, "args": "version"},
     "env_status": {"desc": "一次性汇总 Python / Node.js / Git 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
     "env_bootstrap": {"desc": "一键补齐缺失的 Python / Node.js / Git 运行时（只装缺的，已就绪的不动）；需要联网，Python/Node/Git 都走官方源与国内镜像回退", "risky": True, "fn": env_bootstrap, "args": ""},
+    "deps_scan": {"desc": "扫描项目依赖文件（requirements.txt、package.json、go.mod、Cargo.toml、.sln、pom.xml、build.gradle、Gemfile、composer.json）并列出将执行的安装命令，不安装", "risky": False, "fn": deps_scan, "args": "path"},
+    "deps_install": {"desc": "按 deps_scan 的计划安装项目依赖，逐条执行固定命令并汇总输出；缺失运行时会提示先装运行时；高风险，执行前确认", "risky": True, "fn": deps_install, "args": "path, timeout"},
     "component_list": {"desc": "查看按需组件状态（离线语音识别、Windows 中文 OCR、本地技能示例、便携 Git）", "risky": False, "fn": component_list, "args": ""},
     "component_install": {"desc": "安装按需组件，id 为 asr / ocr / skills / git；version 仅 Git 用，可指定 2.56.1.2；asr 约 240MB，git 约 50MB，ocr 会触发 Windows 管理员确认", "risky": True, "fn": component_install, "args": "id, version"},
     "component_remove": {"desc": "删除可在应用内删除的组件，id 为 asr（语音模型）或 git（便携运行时）", "risky": True, "fn": component_remove, "args": "id"},

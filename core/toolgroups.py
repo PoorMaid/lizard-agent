@@ -2,7 +2,7 @@ ORDER = ("文件", "代码", "版本", "系统", "网络", "记忆与思考", "�
 
 GROUPS = {
     "文件": ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_tree", "fs_exists", "fs_mkdir", "fs_copy", "fs_move", "doc_read", "image_read"),
-    "代码": ("repo_map", "project_check", "delegate"),
+    "代码": ("repo_map", "project_check", "delegate", "deps_scan", "deps_install"),
     "版本": ("git_status", "git_diff", "git_log", "git_show", "git_branch", "git_add", "git_commit", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop"),
     "系统": ("sh_run", "term_start", "term_send", "term_read", "term_stop", "app_open", "app_info", "app_action", "config_get", "config_set", "config_reset", "python_versions", "python_list", "python_run", "python_install", "node_versions", "node_list", "node_run", "node_install", "git_versions", "git_list", "git_install", "env_status", "env_bootstrap", "component_list", "component_install", "component_remove", "clip_get", "clip_set", "screen_read", "sys_info", "log_tail", "log_find"),
     "网络": ("web_get", "http_request", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "update_check"),

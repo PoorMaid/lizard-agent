@@ -59,7 +59,7 @@ def test_registry():
 
 def test_tool_layer():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 97, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 99, len(tools.TOOLS))
     ck("tools.meta_sleep", tools.meta_of("sleep")["special"] is True)
     ck("tools.meta_cap", tools.meta_of("job_start").get("cap") is True)
     ck("tools.meta_image", not tools.meta_of("image_read").get("special"))
