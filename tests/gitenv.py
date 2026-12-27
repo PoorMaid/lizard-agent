@@ -27,6 +27,9 @@ def main():
     html = '<a href="/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip">x</a><a href="/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-busybox-64-bit.zip">y</a>'
     rows = gitenv._parse_assets(html, "v2.56.1.windows.2")
     ck("git.parse_assets", len(rows) == 1 and rows[0]["version"] == "2.56.1.2" and rows[0]["url"].endswith("MinGit-2.56.1.2-64-bit.zip"), rows)
+    mrows = gitenv._parse_mirror([{"name": "MinGit-2.56.1.2-64-bit.zip", "url": "https://mirror/x.zip"}, {"name": "MinGit-2.56.1.2-busybox-64-bit.zip", "url": "https://mirror/b.zip"}], "v2.56.1.windows.2")
+    ck("git.parse_mirror", len(mrows) == 1 and mrows[0]["version"] == "2.56.1.2", mrows)
+    ck("git.mirror_url", gitenv.mirror_url({"version": "2.56.1.2", "asset": "MinGit-2.56.1.2-64-bit.zip", "tag": "v2.56.1.windows.2"}).endswith("/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip"))
     ck("git.installed_list", isinstance(gitenv.installed(), list))
     ck("git.brief", "Git" in gitenv.brief([]))
     if os.name != "nt":
@@ -40,10 +43,18 @@ def main():
         gitenv.RUNTIME = runtime
         gitenv.IS_WIN = True
         gitenv._probe = lambda p: "2.0.0" if str(p).lower().endswith("git.exe") and os.path.exists(p) else ""
-        gitenv._download = lambda url, path, on_progress=None, cancel=None: (shutil.copy(fake, path) and True, "")
-        gitenv.resolve = lambda version="": ({"version": "2.0.0", "url": "http://example/x.zip"}, "")
+        calls = []
+        def fake_download(url, path, on_progress=None, cancel=None):
+            calls.append(url)
+            if len(calls) == 1:
+                return False, "模拟 GitHub 失败"
+            shutil.copy(fake, path)
+            return True, ""
+        gitenv._download = fake_download
+        gitenv.resolve = lambda version="": ({"version": "2.0.0", "url": "http://example/x.zip", "asset": "MinGit-2.0.0-64-bit.zip", "tag": "v2.0.0.windows.1"}, "")
         res = gitenv.install("2.0.0")
         ck("git.install_fake", res.get("ok") and os.path.isfile(os.path.join(runtime, "2.0.0", "cmd", "git.exe")), res)
+        ck("git.install_fallback", len(calls) == 2 and "npmmirror.com" in calls[1], calls)
     finally:
         gitenv.RUNTIME, gitenv.IS_WIN, gitenv._probe, gitenv._download, gitenv.resolve = old
     cat = [x["id"] for x in components.catalog()]

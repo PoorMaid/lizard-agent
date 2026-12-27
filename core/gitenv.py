@@ -17,6 +17,7 @@ from .providers import UA, short_err
 IS_WIN = os.name == "nt"
 LATEST = "https://github.com/git-for-windows/git/releases/latest"
 EXPANDED = "https://github.com/git-for-windows/git/releases/expanded_assets/"
+MIRROR_ROOT = "https://registry.npmmirror.com/-/binary/git-for-windows/"
 RUNTIME = os.path.join(ROOT, "runtime", "git")
 LOCK = threading.Lock()
 VERSION_RE = re.compile(r"^\d+(?:\.\d+){1,3}$")
@@ -165,6 +166,28 @@ def deactivate():
     os.environ["PATH"] = os.pathsep.join(keep)
 
 
+def mirror_tag(version):
+    v = clean_version(version)
+    parts = v.split(".")
+    if len(parts) == 4 and all(x.isdigit() for x in parts):
+        return "v%s.windows.%s" % (".".join(parts[:3]), parts[3])
+    if len(parts) == 3 and all(x.isdigit() for x in parts):
+        return "v%s.windows.1" % v
+    return ""
+
+
+def mirror_url(item):
+    asset = str((item or {}).get("asset") or "").strip()
+    if not asset:
+        asset = os.path.basename(str((item or {}).get("url") or ""))
+    tag = str((item or {}).get("tag") or "").strip().strip("/")
+    if not tag:
+        tag = mirror_tag(str((item or {}).get("version") or ""))
+    if not asset or not tag:
+        return ""
+    return MIRROR_ROOT + tag + "/" + asset
+
+
 def _parse_assets(html, tag):
     want = arch_name()
     groups = {"arm64": [], "64-bit": []}
@@ -176,7 +199,7 @@ def _parse_assets(html, tag):
         if not m:
             continue
         url = href if href.startswith("http") else "https://github.com" + href
-        groups[m.group(2)].append({"version": m.group(1), "url": url, "asset": name, "tag": tag})
+        groups[m.group(2)].append({"version": m.group(1), "url": url, "asset": name, "tag": tag, "mirror": MIRROR_ROOT + tag + "/" + name})
     rows = groups.get(want) or []
     if not rows and want == "arm64":
         rows = groups.get("64-bit") or []
@@ -184,6 +207,60 @@ def _parse_assets(html, tag):
     for row in rows:
         seen[row["version"]] = row
     return sorted(seen.values(), key=lambda x: version_key(x["version"]), reverse=True)
+
+
+def _parse_mirror(files, tag):
+    want = arch_name()
+    groups = {"arm64": [], "64-bit": []}
+    for it in files or []:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "")
+        if not name.startswith("MinGit-") or not name.endswith(".zip") or "busybox" in name.lower():
+            continue
+        m = re.match(r"MinGit-(.+?)-(64-bit|arm64)\.zip$", name)
+        if not m:
+            continue
+        url = str(it.get("url") or (MIRROR_ROOT + tag + "/" + name))
+        groups[m.group(2)].append({"version": m.group(1), "url": url, "asset": name, "tag": tag, "mirror": url})
+    rows = groups.get(want) or []
+    if not rows and want == "arm64":
+        rows = groups.get("64-bit") or []
+    seen = {}
+    for row in rows:
+        seen[row["version"]] = row
+    return sorted(seen.values(), key=lambda x: version_key(x["version"]), reverse=True)
+
+
+def _mirror_catalog(limit=12):
+    try:
+        r = requests.get(MIRROR_ROOT, timeout=15, headers={"User-Agent": UA})
+        if r.status_code != 200:
+            return []
+        data = r.json()
+        tags = [x for x in data if isinstance(x, dict) and x.get("type") == "dir" and re.match(r"^v\d+\.\d+\.\d+(?:\.windows\.\d+)?/$", str(x.get("name") or ""))]
+        tags.sort(key=lambda x: tuple(int(n) for n in re.findall(r"\d+", str(x.get("name") or ""))), reverse=True)
+        rows = []
+        seen = set()
+        for it in tags[:8]:
+            tag = str(it.get("name") or "").strip("/")
+            url = str(it.get("url") or (MIRROR_ROOT + tag + "/"))
+            h = requests.get(url, timeout=15, headers={"User-Agent": UA})
+            if h.status_code != 200:
+                continue
+            for row in _parse_mirror(h.json(), tag):
+                if row["version"] in seen:
+                    continue
+                seen.add(row["version"])
+                rows.append(row)
+                if len(rows) >= limit:
+                    break
+            if len(rows) >= limit:
+                break
+        return sorted(rows, key=lambda x: version_key(x["version"]), reverse=True)[:limit]
+    except Exception as e:
+        LOG.warn("gitenv", "镜像版本列表失败：%s" % short_err(e))
+        return []
 
 
 def catalog(limit=12):
@@ -199,7 +276,7 @@ def catalog(limit=12):
                     return rows[:limit]
     except Exception as e:
         LOG.warn("gitenv", "版本列表失败：%s" % short_err(e))
-    return []
+    return _mirror_catalog(limit)
 
 
 def latest_versions(limit=12):
@@ -299,10 +376,21 @@ def _install(version="", on_progress=None, cancel=None):
     tmp = tempfile.mkdtemp(prefix="lizard-git-")
     path = os.path.join(tmp, "mingit.zip")
     unpack = os.path.join(tmp, "unpack")
+    urls = [str(item.get("url") or "")]
+    extra = mirror_url(item)
+    if extra and extra not in urls:
+        urls.append(extra)
     try:
-        ok, err = _download(item["url"], path, on_progress, cancel)
+        ok = False
+        last_err = ""
+        for idx, url in enumerate([x for x in urls if x]):
+            if idx:
+                _report(on_progress, "download", 1, "官方源失败，切换 Git 镜像")
+            ok, last_err = _download(url, path, on_progress, cancel)
+            if ok:
+                break
         if not ok:
-            return {"ok": False, "text": err}
+            return {"ok": False, "text": last_err or "Git 安装包下载失败"}
         _report(on_progress, "install", 96, "正在解压 Git")
         try:
             with zipfile.ZipFile(path) as zf:
