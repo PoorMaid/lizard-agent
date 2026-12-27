@@ -2,7 +2,7 @@ from . import policy
 
 NAMES = {
     "help": "看命令清单",
-    "tools": "列出所有工具",
+    "tools": "列出工具；/tools 网络 只看一组，/tools fs_read 只按名字找",
     "mode": "切权限：/mode 严格|自动|放开",
     "plan": "计划模式：/plan 开|关",
     "compact": "把早先对话压成摘要，腾出上下文",
@@ -84,9 +84,20 @@ def help_text(cfg=None):
     return "\n".join(lines)
 
 
-def tools_text(tools_module):
-    rows = ["【工具 %d 个】" % len(tools_module.TOOLS)]
-    for group, names in tools_module.grouped():
+def tools_text(tools_module, arg=""):
+    groups = tools_module.grouped()
+    want = (arg or "").strip()
+    if want:
+        groups = [(g, names) for g, names in groups if want in g or g in want]
+        if not groups:
+            names = [n for n in tools_module.TOOLS if want.lower() in n.lower()]
+            if names:
+                groups = [("匹配 %s" % want, names)]
+        if not groups:
+            return "没有匹配的工具分组或名字：%s\n可用分组：%s" % (want, "、".join(g for g, _n in tools_module.grouped()))
+    total = sum(len(names) for _g, names in groups)
+    rows = ["【工具 %d 个%s】" % (total, ("　·　" + want) if want else "")]
+    for group, names in groups:
         rows.append("【%s】" % group)
         for name in names:
             meta = tools_module.TOOLS.get(name) or {}

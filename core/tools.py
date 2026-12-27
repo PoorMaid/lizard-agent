@@ -222,15 +222,42 @@ def screen_read(mode="text", region=None):
 
 
 def web_get(url, max_chars=6000):
-    if not url.startswith("http"):
+    url = str(url or "").strip()
+    if not url:
+        return {"ok": False, "text": "URL 不能为空"}
+    if not re.match(r"^https?://", url, re.I):
         url = "https://" + url
     try:
-        r = requests.get(url, headers={"User-Agent": UA}, timeout=(15, 60))
-        body = r.text or ""
+        limit = min(50000, max(500, int(max_chars or 6000)))
+    except Exception:
+        limit = 6000
+    try:
+        r = requests.get(url, headers={"User-Agent": UA}, timeout=(15, 60), stream=True)
+        cap = max(8192, limit * 4)
+        chunks = []
+        total = 0
+        try:
+            for chunk in r.iter_content(8192):
+                if not chunk:
+                    continue
+                chunks.append(chunk)
+                total += len(chunk)
+                if total >= cap:
+                    break
+        finally:
+            try:
+                r.close()
+            except Exception:
+                pass
+        body_bytes = b"".join(chunks)[:cap]
+        enc = r.encoding or "utf-8"
+        body = body_bytes.decode(enc, errors="replace")
         body = re.sub(r"(?is)<script.*?</script>|<style.*?</style>", " ", body)
         body = re.sub(r"(?s)<[^>]+>", " ", body)
         body = re.sub(r"\s+", " ", body).strip()
-        return {"ok": r.status_code == 200, "text": "HTTP %s %s\n%s" % (r.status_code, url, body[:max_chars])}
+        if len(body) > limit:
+            body = body[:limit] + "…（已截断）"
+        return {"ok": r.status_code == 200, "text": "HTTP %s %s\n%s" % (r.status_code, url, body)}
     except Exception as e:
         return {"ok": False, "text": "抓取失败：" + short_err(e)}
 

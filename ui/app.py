@@ -887,7 +887,7 @@ class App(tk.Tk):
         if name == "help":
             self.chat.append_system(commands.help_text(self.cfg))
         elif name == "tools":
-            self.chat.append_system(commands.tools_text(toolmod))
+            self.chat.append_system(commands.tools_text(toolmod, arg))
         elif name == "mode":
             v = commands.mode_value(arg)
             if not v:
@@ -2021,6 +2021,11 @@ class App(tk.Tk):
         except Exception:
             pass
         self.tasks.cancel_all()
+        try:
+            from core import jobs as _jobs
+            _jobs.cancel_all()
+        except Exception:
+            pass
         self.tasks.join_all(1.5)
         try:
             from core import mcp as _mcp

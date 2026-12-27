@@ -1,8 +1,7 @@
 import json
 import re
 
-FENCE_RE = re.compile(r"```(?:lizard|json|tool)?\s*(\{(?:.|\n)*?\})\s*```", re.I)
-BLOCK_RE = re.compile(r"```(?:lizard|json|tool)?\s*(.*?)```", re.S | re.I)
+FENCE = re.compile(r"```([A-Za-z0-9_+.-]*)[ \t]*\r?\n?", re.I)
 RAW_RE = re.compile(r"\{\s*\"tool\"\s*:(?:.|\n)*?\}\s*$", re.I)
 
 
@@ -52,19 +51,42 @@ def salvage(txt):
     return None
 
 
+def blocks(text):
+    body = str(text or "")
+    out = []
+    pos = 0
+    while pos < len(body):
+        m = FENCE.search(body, pos)
+        if not m:
+            break
+        start = m.start()
+        body_start = m.end()
+        end = body.find("```", body_start)
+        if end < 0:
+            out.append((m.group(1).lower(), body[body_start:], start, len(body)))
+            break
+        out.append((m.group(1).lower(), body[body_start:end], start, end + 3))
+        pos = end + 3
+    return out
+
+
+def _load(txt):
+    for probe in (txt, txt.replace("\n", " "), close_json(txt), close_json(txt.replace("\n", " "))):
+        try:
+            return json.loads(probe)
+        except Exception:
+            continue
+    return salvage(txt)
+
+
 def _candidate(text):
-    m = FENCE_RE.search(text)
-    if m:
-        return m.group(1)
+    bs = blocks(text)
+    if bs:
+        return bs[0][1]
     m2 = RAW_RE.search(text.strip())
     if m2:
         return m2.group(0)
     stripped = text.strip()
-    if stripped.startswith("```"):
-        body = stripped.split("\n", 1)[1] if "\n" in stripped else stripped[3:]
-        if body.rstrip().endswith("```"):
-            body = body.rstrip()[:-3]
-        return body.strip()
     if stripped.startswith("{"):
         return stripped
     return None
@@ -78,9 +100,8 @@ def has_tool_block(text):
     body = str(text or "")
     if not body:
         return False
-    for m in BLOCK_RE.finditer(body):
-        block = m.group(1) or ""
-        if "\"tool\"" in block or re.search(r"```(?:lizard|tool)\b", m.group(0), re.I):
+    for lang, block, _start, _end in blocks(body):
+        if "\"tool\"" in block or lang in ("lizard", "tool"):
             return True
     return bool(re.search(r"\{\s*\"tool\"\s*:", body))
 
@@ -89,12 +110,13 @@ def strip_tool_blocks(text):
     body = str(text or "")
     if not body:
         return ""
-    def keep(m):
-        block = m.group(1) or ""
-        if "\"tool\"" in block or re.search(r"```(?:lizard|tool)\b", m.group(0), re.I):
-            return ""
-        return m.group(0)
-    body = BLOCK_RE.sub(keep, body)
+    parts = []
+    last = 0
+    for lang, block, start, end in blocks(body):
+        if "\"tool\"" in block or lang in ("lizard", "tool"):
+            parts.append(body[last:start])
+            last = end
+    body = "".join(parts) + body[last:]
     body = re.sub(r"```(?:lizard|tool)\b[\s\S]*$", "", body, flags=re.I)
     body = re.sub(r"\n?\s*\{\s*\"tool\"\s*:[\s\S]*$", "", body, flags=re.I)
     return body.strip()
@@ -103,18 +125,14 @@ def strip_tool_blocks(text):
 def parse(text):
     if not text:
         return None
+    for _lang, block, _start, _end in blocks(text):
+        obj = _load(block)
+        if isinstance(obj, dict) and obj.get("tool"):
+            return obj
     cand = _candidate(text)
     if not cand:
         return None
-    obj = None
-    for probe in (cand, cand.replace("\n", " "), close_json(cand), close_json(cand.replace("\n", " "))):
-        try:
-            obj = json.loads(probe)
-            break
-        except Exception:
-            continue
-    if obj is None:
-        obj = salvage(cand)
+    obj = _load(cand)
     return obj if isinstance(obj, dict) and obj.get("tool") else None
 
 
@@ -122,12 +140,8 @@ def calls(text):
     out = []
     if not text:
         return out
-    for m in FENCE_RE.finditer(text):
-        obj = None
-        try:
-            obj = json.loads(close_json(m.group(1)))
-        except Exception:
-            obj = salvage(m.group(1))
+    for _lang, block, _start, _end in blocks(text):
+        obj = _load(block)
         if isinstance(obj, dict) and obj.get("tool"):
             out.append(obj)
     if not out:

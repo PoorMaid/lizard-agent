@@ -167,6 +167,14 @@ def take(owner):
     return out
 
 
+def cancel_all():
+    with LOCK:
+        items = list(JOBS.values())
+    for j in items:
+        if j.alive():
+            j.cancel.set()
+
+
 def brief(args):
     try:
         s = json.dumps(args or {}, ensure_ascii=False)

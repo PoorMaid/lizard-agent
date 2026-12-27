@@ -22,6 +22,7 @@ def normalize(spec):
         if len(flat) == len(raw) and all(not x.get("options") and not x.get("question") and (x.get("title") or x.get("label") or x.get("text")) for x in flat):
             raw = [{"question": spec.get("question") or title, "options": [{"label": x.get("label") or x.get("title") or x.get("text"), "desc": x.get("desc") or x.get("description") or ""} for x in flat]}]
     qs = []
+    used_ids = set()
     for item in raw[:MAX_QUESTIONS]:
         if not isinstance(item, dict):
             continue
@@ -45,8 +46,16 @@ def normalize(spec):
         opts = uniq
         if not text or not opts:
             continue
+        qid = _clean(item.get("id"), 20) or ("q%d" % (len(qs) + 1))
+        base = qid
+        n = 2
+        while qid in used_ids:
+            suffix = "_%d" % n
+            qid = (base[:20 - len(suffix)] + suffix)[:20]
+            n += 1
+        used_ids.add(qid)
         qs.append({
-            "id": _clean(item.get("id"), 20) or ("q%d" % (len(qs) + 1)),
+            "id": qid,
             "question": text,
             "options": opts,
             "multi": bool(item.get("multi") or item.get("multi_select")),

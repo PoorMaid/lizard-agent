@@ -54,6 +54,8 @@ def test_toolgroups():
     ck("tools.group_unknown", toolgroups.group_of("nope") == "其他")
     text = commands.tools_text(tools)
     ck("tools.group_ui", "【文件】" in text and "http_request" in text and "【扩展】" in text)
+    net = commands.tools_text(tools, "网络")
+    ck("tools.filter", "http_request" in net and "fs_read" not in net and "【工具 7 个" in net, net[:80])
 
 
 def test_sessions():
@@ -166,6 +168,8 @@ def test_questions():
     ck("ask.batch_empty", questions.normalize_batch({"asks": []}) == [])
     flat = questions.normalize({"title": "你想清理哪类文件？", "questions": [{"title": "删日志", "desc": "旧日志"}, {"title": "清下载", "desc": "下载目录"}]})
     ck("ask.flat_options", [o["label"] for o in flat["questions"][0]["options"]] == ["删日志", "清下载"], flat)
+    dup = questions.normalize({"title": "t", "questions": [{"id": "x", "question": "a", "options": ["1", "2"]}, {"id": "x", "question": "b", "options": ["3", "4"]}]})
+    ck("ask.unique_ids", len({q["id"] for q in dup["questions"]}) == 2, dup)
 
 
 def test_recipes():
@@ -398,6 +402,9 @@ def test_toolparse():
     ck("toolparse.salvage", isinstance(obj, dict) and obj.get("tool") == "ask_user", obj)
     ck("toolparse.none", toolparse.parse("直接回答") is None)
     ck("toolparse.multi", len(toolparse.calls('```json\n{"tool":"fs_list","args":{}}\n```\n```json\n{"tool":"sys_info","args":{}}\n```')) == 2)
+    nested = '前\n```lizard\n{"tool":"ask_batch","args":{"asks":[{"title":"x","questions":[{"question":"q","options":[{"label":"A","desc":"a"}]}]}]}}\n```\n后\n```json\n{"tool":"fs_list","args":{}}\n```\n'
+    ck("toolparse.nested", [c["tool"] for c in toolparse.calls(nested)] == ["ask_batch", "fs_list"], toolparse.calls(nested))
+    ck("toolparse.strip_nested", "tool" not in toolparse.strip_tool_blocks(nested) and "前" in toolparse.strip_tool_blocks(nested) and "后" in toolparse.strip_tool_blocks(nested), toolparse.strip_tool_blocks(nested))
 
 
 def test_plan_store():

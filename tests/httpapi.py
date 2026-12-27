@@ -37,6 +37,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self.headers.get("X-Test") or "")
         elif self.path == "/long":
             self._send(200, "X" * 500)
+        elif self.path == "/html":
+            self._send(200, "<html><script>bad()</script><body>Hello <b>World</b></body></html>", "text/html")
         else:
             self._send(404, "NOPE")
 
@@ -71,6 +73,8 @@ def main():
         ck("http.json_body", r.get("ok") and '"a"' in r.get("text", ""), r)
         r = tools.http_request(base + "/long", max_chars=200)
         ck("http.truncate", r.get("ok") and "截断" in r.get("text", ""), r)
+        r = tools.web_get(base + "/html")
+        ck("http.web_get", r.get("ok") and "Hello World" in r.get("text", "") and "script" not in r.get("text", "").lower(), r)
         r = tools.http_request(base + "/hello", method="GET", body="X")
         ck("http.get_body", not r.get("ok"), r)
         r = tools.http_request("")
