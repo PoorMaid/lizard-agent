@@ -80,11 +80,39 @@ class AskDialog(tk.Toplevel):
         canvas = tk.Canvas(area, bg=theme.PANEL, highlightthickness=0)
         bar = tk.Scrollbar(area, orient="vertical", command=canvas.yview)
         inner = theme.frame(canvas, bg=theme.PANEL)
-        canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
         canvas.configure(yscrollcommand=bar.set)
         canvas.pack(side="left", fill="both", expand=True)
         bar.pack(side="right", fill="y")
+        self.canvas = canvas
+        self.inner = inner
+        self.inner_id = inner_id
+
+        def fit(_e=None):
+            try:
+                width = max(theme.px(300), canvas.winfo_width() - theme.px(6))
+                canvas.itemconfigure(inner_id, width=width)
+            except Exception:
+                pass
+
+        def scroll(event):
+            try:
+                if getattr(event, "num", None) == 4:
+                    canvas.yview_scroll(-1, "units")
+                elif getattr(event, "num", None) == 5:
+                    canvas.yview_scroll(1, "units")
+                else:
+                    delta = int(getattr(event, "delta", 0) or 0)
+                    if delta:
+                        canvas.yview_scroll(-1 if delta > 0 else 1, "units")
+            except Exception:
+                pass
+            return "break"
+
+        canvas.bind("<Configure>", fit)
         inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        self._scroll = scroll
+        self.canvas.bind("<Enter>", lambda e: fit())
 
         for q in spec.get("questions") or []:
             theme.label(inner, q["question"], "body", bg=theme.PANEL, wraplength=theme.px(520), justify="left").pack(anchor="w", padx=theme.px(4), pady=(theme.px(10), theme.px(4)))
@@ -97,6 +125,8 @@ class AskDialog(tk.Toplevel):
                 group.append(row)
             self.options[q["id"]] = group
 
+        self._bind_scroll(inner)
+
         foot = theme.frame(self, bg=theme.PANEL)
         foot.pack(fill="x", padx=theme.px(16), pady=(0, theme.px(14)))
         theme.button(foot, "跳过（让它按默认继续）", lambda: self.done(True), small=True).pack(side="left")
@@ -104,8 +134,20 @@ class AskDialog(tk.Toplevel):
         self.picked_lbl.pack(side="left", padx=theme.px(10))
         theme.button(foot, "就按这个做", lambda: self.done(False), kind="primary").pack(side="right")
         self.bind("<Escape>", lambda e: self.done(True))
+        self.bind("<Return>", lambda e: self.done(False))
         self.protocol("WM_DELETE_WINDOW", lambda: self.done(True))
         self.grab_set()
+        self.after(30, fit)
+
+    def _bind_scroll(self, widget):
+        try:
+            widget.bind("<MouseWheel>", self._scroll)
+            widget.bind("<Button-4>", self._scroll)
+            widget.bind("<Button-5>", self._scroll)
+        except Exception:
+            pass
+        for child in widget.winfo_children():
+            self._bind_scroll(child)
 
     def pick(self, qid, label, on):
         group = self.options.get(qid) or []

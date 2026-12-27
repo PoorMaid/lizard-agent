@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -68,18 +68,18 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.12
+            蜥蜴AI Agent · Windows 单文件版 v1.14.13
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。
 
             本版更新：
-            - 选择题弹窗修复：整行与说明文字都能点选，选中后圆点变实心并显示「已选」；未选就确认会提示；兼容模型写错的扁平 ask_batch 结构
-            - AI 主动提问：每轮重置提问计数；范围不明的清理/删除/整理请求先弹选择题；想先扫盘或先动手会被系统拦下并逼它先问
-            - 工具调用格式纠错：坏掉的工具块最多纠正 3 次，仍不合法就隐藏原始 JSON，不再把内部格式泄露到聊天
-            - 新增持久终端 term_start / term_send / term_read / term_stop：跨命令保持目录与环境，适合连续命令和实时输出，每条发送单独确认
-            - 新增 Git 审查工具与计划板入口：状态、差异、提交记录、分支、暂存与提交
-            - 任务契约、自动验收、恢复点、回滚、自动续跑与重试记录接入计划板和证据区
-            - 工具总数 73；Windows 构建会先跑 unit / loop / term / git / taskrun / verify / recovery 等回归，再跑 exe 自检
+            - 工具按文件/代码/版本/系统/网络/记忆与思考/媒体/扩展分组，/tools 与系统提示词都按组展示；tools.run 去掉第二份白名单，注册即能找到
+            - 新增 http_request：GET/HEAD/POST/PUT/PATCH/DELETE/OPTIONS，支持请求头、JSON 体、超时和响应截断；流式读取限制内存，密钥字段在确认框里打码
+            - 新增 fs_copy / fs_move：复制或移动文件、整个目录，目标存在默认不覆盖；移动在自动权限下也会确认
+            - 持久终端取缓冲、UTF-8/GB18030 半字符拼接和解码统一进锁，避免并发读走半字符；关闭时进程状态收口
+            - 选择题弹窗支持滚轮、随窗口宽度自适应、回车确认；长选项不再只能拖滚动条
+            - 自动权限下 term_start / term_send / http_request / fs_move 仍强制确认，避免绕过命令与网络确认
+            - 回归新增 HTTP 接口与文件复制/移动；工具总数 76；Windows 构建先跑全部回归，再跑 exe 自检
             - 双击运行，无安装
             - 首次启动自检线路与系统 OCR
             - 命令执行与写文件默认逐次确认

@@ -19,6 +19,15 @@ def ck(name, cond, extra=""):
 
 
 def main():
+    raw_cn = "中文".encode("utf-8")
+    fake = object.__new__(term.Session)
+    fake.hold = b""
+    fake.data = bytearray(raw_cn[:2])
+    first = fake.take()
+    ck("term.utf8_hold", first == "" and len(fake.hold) > 0, (first, fake.hold))
+    fake.data.extend(raw_cn[2:])
+    second = fake.take()
+    ck("term.utf8_join", second == "中文", second)
     d = tempfile.mkdtemp()
     with workspace.scope(d):
         r = term.start("t", d)

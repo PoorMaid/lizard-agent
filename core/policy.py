@@ -4,7 +4,7 @@ MODES = ("strict", "auto", "yolo")
 LABEL = {"strict": "严格：每次确认", "auto": "自动：只放行常规写入", "yolo": "放开：不再询问"}
 SHORT = {"strict": "严格", "auto": "自动", "yolo": "放开"}
 AUTO_OK = ("fs_write", "fs_edit", "fs_mkdir", "clip_set", "plan_set")
-ALWAYS_ASK = ("sh_run", "app_open")
+ALWAYS_ASK = ("sh_run", "term_start", "term_send", "http_request", "fs_move", "app_open")
 
 
 def mode_of(cfg):

@@ -86,6 +86,9 @@ def help_text(cfg=None):
 
 def tools_text(tools_module):
     rows = ["【工具 %d 个】" % len(tools_module.TOOLS)]
-    for name, meta in tools_module.TOOLS.items():
-        rows.append("  %s(%s)　%s" % (name, meta.get("args") or "", meta.get("desc") or ""))
+    for group, names in tools_module.grouped():
+        rows.append("【%s】" % group)
+        for name in names:
+            meta = tools_module.TOOLS.get(name) or {}
+            rows.append("  %s(%s)　%s" % (name, meta.get("args") or "", meta.get("desc") or ""))
     return "\n".join(rows)

@@ -120,7 +120,7 @@ class Agent(object):
     def _task_evidence(self, name, args, ok, text):
         if not self.task:
             return
-        if name not in ("fs_write", "fs_edit", "project_check", "sh_run", "term_send") and not str(name or "").startswith("git_"):
+        if name not in ("fs_write", "fs_edit", "fs_copy", "fs_move", "project_check", "sh_run", "term_send") and not str(name or "").startswith("git_"):
             return
         try:
             path = str((args or {}).get("path") or "")
@@ -128,6 +128,10 @@ class Agent(object):
                 taskrun.add_evidence(self.task, "file", ("写入 " if name == "fs_write" else "修改 ") + (path or "文件"), text, path, ok)
                 taskrun.mark_verification_stale(self.task)
                 self._task_recovery(("写入 " if name == "fs_write" else "修改 ") + (path or "文件"), text[:300], files=[path] if path else [])
+            elif name in ("fs_copy", "fs_move"):
+                taskrun.add_evidence(self.task, "file", ("复制 " if name == "fs_copy" else "移动 ") + (path or "文件"), text, path, ok)
+                taskrun.mark_verification_stale(self.task)
+                self._task_recovery(("复制 " if name == "fs_copy" else "移动 ") + (path or "文件"), text[:300], files=[path] if path else [])
             elif name == "project_check":
                 if str(text or "").startswith("【跳过】"):
                     taskrun.add_evidence(self.task, "note", "项目校验跳过", text, "", True)

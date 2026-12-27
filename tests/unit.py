@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import commands, context, diff, errors, plan, policy, project, prompts, questions, toolparse, tools, undo, workspace
+from core import commands, context, diff, errors, plan, policy, project, prompts, questions, toolgroups, toolparse, tools, undo, workspace
 from core.agent import Agent
 from core.config import Sessions, Store
 from core.memory import MEM
@@ -39,8 +39,21 @@ def test_config():
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
     ck("config.task_resume_default", st.get_bool("task_auto_resume") is False)
     ck("config.ext_default", isinstance(st.get("schedule"), dict) and isinstance(st.get("plugins"), dict) and isinstance(st.get("update"), dict) and (st.get("hotkey") or {}).get("key") == "ctrl+alt+l")
-    ck("config.tool_count", len(tools.TOOLS) == 73, len(tools.TOOLS))
+    ck("config.tool_count", len(tools.TOOLS) == 76, len(tools.TOOLS))
     ck("config.admin_default", isinstance(st.get("skills"), dict) and "seeded" in st.get("skills") and isinstance(st.get("hooks"), dict) and st.get("hooks", {}).get("enabled") is True and isinstance(st.get("checkpoints"), dict) and st.get("checkpoints", {}).get("enabled") is True)
+
+
+def test_toolgroups():
+    groups = tools.grouped()
+    names = []
+    for _group, items in groups:
+        names.extend(items)
+    ck("tools.group_all", sorted(names) == sorted(tools.TOOLS.keys()), (len(names), len(tools.TOOLS)))
+    ck("tools.group_http", toolgroups.group_of("http_request") == "网络", toolgroups.group_of("http_request"))
+    ck("tools.group_copy", toolgroups.group_of("fs_copy") == "文件" and toolgroups.group_of("fs_move") == "文件")
+    ck("tools.group_unknown", toolgroups.group_of("nope") == "其他")
+    text = commands.tools_text(tools)
+    ck("tools.group_ui", "【文件】" in text and "http_request" in text and "【扩展】" in text)
 
 
 def test_sessions():
@@ -243,6 +256,8 @@ def test_policy():
     ck("policy.strict", policy.needs_approval(cfg, "sh_run", risky) and not policy.needs_approval(cfg, "fs_list", safe))
     cfg.set("approve_mode", "auto")
     ck("policy.auto", policy.needs_approval(cfg, "sh_run", risky) and not policy.needs_approval(cfg, "fs_write", risky))
+    ck("policy.auto_term", policy.needs_approval(cfg, "term_send", risky) and policy.needs_approval(cfg, "term_start", risky))
+    ck("policy.auto_http", policy.needs_approval(cfg, "http_request", risky))
     cfg.set("approve_mode", "yolo")
     ck("policy.yolo", not policy.needs_approval(cfg, "sh_run", risky))
     cfg.set("plan_mode", True)
@@ -441,6 +456,7 @@ def test_diagnostics():
 
 def main():
     test_config()
+    test_toolgroups()
     test_sessions()
     test_tasks()
     test_errors()

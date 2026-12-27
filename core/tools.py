@@ -3,13 +3,14 @@ import inspect
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 
 import requests
 
-from . import capabilities, checkpoints, diff, git as gitlib, hooks, jobs, rules, screen, skills, term, undo, workspace
+from . import capabilities, checkpoints, diff, git as gitlib, hooks, jobs, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -234,6 +235,89 @@ def web_get(url, max_chars=6000):
         return {"ok": False, "text": "抓取失败：" + short_err(e)}
 
 
+def http_request(url="", method="GET", headers=None, body="", json_body=None, timeout=30, max_chars=8000):
+    raw = str(url or "").strip()
+    if not raw:
+        return {"ok": False, "text": "URL 不能为空"}
+    if not re.match(r"^https?://", raw, re.I):
+        raw = "https://" + raw
+    method = str(method or "GET").strip().upper()
+    if method not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+        return {"ok": False, "text": "不支持的 HTTP 方法：%s（GET / HEAD / POST / PUT / PATCH / DELETE / OPTIONS）" % method}
+    try:
+        timeout = min(120.0, max(3.0, float(timeout or 30)))
+    except Exception:
+        timeout = 30.0
+    try:
+        limit = min(50000, max(200, int(max_chars or 8000)))
+    except Exception:
+        limit = 8000
+    hdrs = {}
+    if isinstance(headers, dict):
+        hdrs = dict((str(k), str(v)) for k, v in headers.items())
+    elif headers:
+        try:
+            parsed = json.loads(str(headers))
+            if isinstance(parsed, dict):
+                hdrs = dict((str(k), str(v)) for k, v in parsed.items())
+            else:
+                return {"ok": False, "text": "headers 要写成 JSON 对象"}
+        except Exception as e:
+            return {"ok": False, "text": "headers 不是合法 JSON：%s" % e}
+    if "User-Agent" not in hdrs and "user-agent" not in hdrs:
+        hdrs["User-Agent"] = UA
+    data = None
+    payload = None
+    if json_body is not None and not (isinstance(json_body, str) and not json_body.strip()):
+        if isinstance(json_body, str):
+            try:
+                payload = json.loads(json_body)
+            except Exception as e:
+                return {"ok": False, "text": "json_body 不是合法 JSON：%s" % e}
+        else:
+            payload = json_body
+    elif str(body or "").strip():
+        data = str(body)
+    if method in ("GET", "HEAD") and (payload is not None or data is not None):
+        return {"ok": False, "text": "%s 不接受 body；要发数据用 POST / PUT / PATCH / DELETE" % method}
+    try:
+        r = requests.request(method, raw, headers=hdrs, data=data, json=payload, timeout=(10, timeout), allow_redirects=True, stream=True)
+        cap = max(4096, limit * 4 + 4)
+        chunks = []
+        total = 0
+        try:
+            for chunk in r.iter_content(8192):
+                if not chunk:
+                    continue
+                chunks.append(chunk)
+                total += len(chunk)
+                if total >= cap:
+                    break
+        finally:
+            try:
+                r.close()
+            except Exception:
+                pass
+        body_bytes = b"".join(chunks)[:cap]
+        enc = r.encoding or "utf-8"
+        try:
+            text = body_bytes.decode(enc, errors="replace")
+        except Exception:
+            text = body_bytes.decode("utf-8", errors="replace")
+        ctype = r.headers.get("Content-Type") or "-"
+        head = "HTTP %s %s\n内容类型：%s　长度：%d 字符\n\n" % (r.status_code, r.url or raw, ctype, len(text))
+        cut = len(text) > limit or total >= cap
+        if len(text) > limit:
+            text = text[:limit]
+        if cut:
+            text += "\n…（响应过长，已截断到 %d 字符）" % limit
+        if not text.strip():
+            text = "（空响应）"
+        return {"ok": 200 <= r.status_code < 400, "text": head + text, "status": r.status_code}
+    except Exception as e:
+        return {"ok": False, "text": "请求失败：" + short_err(e)}
+
+
 def app_open(target):
     try:
         if IS_WIN:
@@ -455,6 +539,83 @@ def fs_mkdir(path):
         return {"ok": True, "text": "已创建目录：%s" % p}
     except Exception as e:
         return {"ok": False, "text": "建目录失败：" + short_err(e)}
+
+
+def _flag(value):
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on", "是")
+    return bool(value)
+
+
+def _dest_path(src, dest):
+    dst = _abs(dest)
+    if not dst:
+        return ""
+    if os.path.isdir(dst):
+        dst = os.path.join(dst, os.path.basename(src.rstrip("/\\")))
+    return dst
+
+
+def fs_copy(path, dest, overwrite=False):
+    src = _abs(path)
+    if not src or not os.path.exists(src):
+        return {"ok": False, "text": "源不存在：%s" % (src or path)}
+    dst = _dest_path(src, dest)
+    if not dst:
+        return {"ok": False, "text": "要给目标路径"}
+    if os.path.abspath(src) == os.path.abspath(dst):
+        return {"ok": False, "text": "源和目标相同，不用复制"}
+    over = _flag(overwrite)
+    if os.path.exists(dst) and not over:
+        return {"ok": False, "text": "目标已存在：%s（要覆盖就把 overwrite 设为 true）" % dst}
+    try:
+        if os.path.isdir(src):
+            if os.path.exists(dst):
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                parent = os.path.dirname(dst)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                shutil.copytree(src, dst)
+            size = sum(os.path.getsize(os.path.join(r, f)) for r, _d, fs in os.walk(dst) for f in fs if os.path.isfile(os.path.join(r, f)))
+        else:
+            parent = os.path.dirname(dst)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            shutil.copy2(src, dst)
+            size = os.path.getsize(dst)
+        return {"ok": True, "text": "已复制：%s → %s（%s）" % (src, dst, _fmt_size(size)), "path": dst}
+    except Exception as e:
+        return {"ok": False, "text": "复制失败：" + short_err(e)}
+
+
+def fs_move(path, dest, overwrite=False):
+    src = _abs(path)
+    if not src or not os.path.exists(src):
+        return {"ok": False, "text": "源不存在：%s" % (src or path)}
+    dst = _dest_path(src, dest)
+    if not dst:
+        return {"ok": False, "text": "要给目标路径"}
+    if os.path.abspath(src) == os.path.abspath(dst):
+        return {"ok": False, "text": "源和目标相同，不用移动"}
+    over = _flag(overwrite)
+    if os.path.exists(dst):
+        if not over:
+            return {"ok": False, "text": "目标已存在：%s（要覆盖就把 overwrite 设为 true）" % dst}
+        if os.path.isdir(dst):
+            return {"ok": False, "text": "目标已经是目录：%s；请换一个目标名，或先处理这个目录" % dst}
+        try:
+            os.remove(dst)
+        except Exception as e:
+            return {"ok": False, "text": "覆盖前删除目标失败：" + short_err(e)}
+    try:
+        parent = os.path.dirname(dst)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        shutil.move(src, dst)
+        return {"ok": True, "text": "已移动：%s → %s" % (src, dst), "path": dst}
+    except Exception as e:
+        return {"ok": False, "text": "移动失败：" + short_err(e)}
 
 
 def doc_read(path, max_chars=20000):
@@ -849,6 +1010,8 @@ TOOLS = {
     "fs_tree": {"desc": "一次看完整目录树（比逐个 fs_list 省步骤），参数 path, depth=2, max_items", "risky": False, "fn": fs_tree, "args": "path, depth, max_items"},
     "fs_exists": {"desc": "查一个路径在不在、是文件还是目录，参数 path", "risky": False, "fn": fs_exists, "args": "path"},
     "fs_mkdir": {"desc": "新建目录（含多级），参数 path", "risky": False, "fn": fs_mkdir, "args": "path"},
+    "fs_copy": {"desc": "复制文件或整个目录到目标（目标可写目录或完整路径），参数 path, dest, overwrite=false；目标存在时默认不覆盖", "risky": True, "fn": fs_copy, "args": "path, dest, overwrite"},
+    "fs_move": {"desc": "移动/重命名文件或整个目录，参数 path, dest, overwrite=false；目标存在时默认不覆盖，跨盘也可用", "risky": True, "fn": fs_move, "args": "path, dest, overwrite"},
     "git_status": {"desc": "看 Git 仓库当前分支、已暂存/未暂存/未跟踪改动，参数 path（可选仓库目录）", "risky": False, "fn": gitlib.status, "args": "path"},
     "git_diff": {"desc": "看 Git 差异，参数 path（可选文件/目录）, staged(看暂存区), stat(只看统计), max_chars", "risky": False, "fn": gitlib.diff, "args": "path, staged, stat, max_chars"},
     "git_log": {"desc": "看最近提交，参数 limit=10, path（可选仓库目录）", "risky": False, "fn": gitlib.log, "args": "limit, path"},
@@ -866,6 +1029,7 @@ TOOLS = {
     "clip_set": {"desc": "写剪贴板，参数 text", "risky": False, "fn": lambda text="": {"ok": _clip_set(text), "text": "已写入剪贴板"}, "args": "text"},
     "screen_read": {"desc": "截屏并 OCR 读屏上文字，参数 mode(text|image), region([x,y,w,h])", "risky": False, "fn": screen_read, "args": "mode, region"},
     "web_get": {"desc": "抓网页正文，参数 url, max_chars", "risky": False, "fn": web_get, "args": "url, max_chars"},
+    "http_request": {"desc": "调 HTTP 接口：GET/HEAD/POST/PUT/PATCH/DELETE/OPTIONS，参数 url, method, headers(JSON对象或字符串), body, json_body, timeout, max_chars；返回状态码与响应正文，适合调试 API / 提交 JSON", "risky": True, "fn": http_request, "args": "url, method, headers, body, json_body, timeout, max_chars"},
     "app_open": {"desc": "打开文件/程序/网址，参数 target", "risky": True, "fn": app_open, "args": "target"},
     "log_tail": {"desc": "看运行日志，参数 n", "risky": False, "fn": log_tail, "args": "n"},
     "log_find": {"desc": "按关键词/正则查日志，参数 pattern, n", "risky": False, "fn": log_find, "args": "pattern, n"},
@@ -917,8 +1081,23 @@ TOOLS = {
 }
 
 
+def grouped():
+    return toolgroups.grouped(TOOLS.keys())
+
+
 def tool_doc(cfg=None):
-    rows = ["- %s(%s)：%s" % (n, m["args"], m["desc"]) for n, m in TOOLS.items() if not m.get("special")]
+    rows = ["工具按用途分组，直接调用："]
+    for group, names in grouped():
+        rows.append("【%s】" % group)
+        for n in names:
+            m = TOOLS.get(n) or {}
+            if m.get("special"):
+                continue
+            rows.append("- %s(%s)：%s" % (n, m.get("args"), m.get("desc")))
+    rows.append("需要用户定方向时，直接调用（界面会弹窗）：")
+    for n in ("ask_user", "ask_batch", "plan_set", "flow_run"):
+        m = TOOLS.get(n) or {}
+        rows.append("- %s(%s)：%s" % (n, m.get("args"), m.get("desc")))
     doc = capabilities.doc()
     if doc:
         rows.append("全局能力（直接调用，界面类会真去操作窗口）：")
@@ -1015,13 +1194,11 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "term_start", "term_send", "term_read", "term_stop", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
-            out = fn(**kwargs)
-            if note and isinstance(out, dict) and out.get("text"):
-                out = dict(out)
-                out["text"] = note + out["text"]
-            return out
-        return fn()
+        out = fn(**kwargs)
+        if note and isinstance(out, dict) and out.get("text"):
+            out = dict(out)
+            out["text"] = note + out["text"]
+        return out
     except TypeError as e:
         return {"ok": False, "text": "参数不对（%s）：%s" % (e, json.dumps(kwargs, ensure_ascii=False)[:300])}
     except Exception as e:

@@ -77,17 +77,18 @@ class Session(object):
         return self.p is not None and self.p.poll() is None
 
     def send(self, text):
-        if not self.alive():
-            return False
-        try:
-            line = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
-            if not line.endswith("\n"):
-                line += "\n"
-            self.p.stdin.write(line.encode("utf-8"))
-            self.p.stdin.flush()
-            return True
-        except Exception:
-            return False
+        with LOCK:
+            if not self.alive():
+                return False
+            try:
+                line = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+                if not line.endswith("\n"):
+                    line += "\n"
+                self.p.stdin.write(line.encode("utf-8"))
+                self.p.stdin.flush()
+                return True
+            except Exception:
+                return False
 
     def _decode(self, raw):
         if raw.startswith(b"\xff\xfe"):
@@ -111,31 +112,35 @@ class Session(object):
             raw = self.hold + bytes(self.data)
             self.hold = b""
             self.data.clear()
-        if not raw:
-            return ""
-        text = self._decode(raw)
-        return ANSI.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+            if not raw:
+                return ""
+            text = self._decode(raw)
+            return ANSI.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
 
     def stop(self):
-        self.closed = True
-        if self.p is None:
+        with LOCK:
+            self.closed = True
+            proc = self.p
+        if proc is None:
             return
         try:
-            if self.alive():
+            if proc.poll() is None:
                 if IS_WIN:
-                    subprocess.run(["taskkill", "/PID", str(self.p.pid), "/T", "/F"], capture_output=True, timeout=10)
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=10)
                 else:
-                    self.p.terminate()
+                    proc.terminate()
         except Exception:
             pass
         try:
-            self.p.wait(timeout=2)
+            proc.wait(timeout=2)
         except Exception:
             try:
-                self.p.kill()
+                proc.kill()
             except Exception:
                 pass
-        self.p = None
+        with LOCK:
+            if self.p is proc:
+                self.p = None
 
 
 def _sid(value):

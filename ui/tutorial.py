@@ -47,6 +47,7 @@ CHAPTERS = [
 · fs_write   写文件：append 追加 / overwrite 覆盖
 · fs_search  目录内按正则搜文本，glob 过滤
 · fs_mkdir   新建目录（可多级）
+· fs_copy / fs_move  复制或移动文件/整个目录；目标存在默认不覆盖，覆盖要明确 overwrite=true
 · doc_read   直接读 Word(.docx) 段落与表格、PDF 每页文字，不用先转 txt
 
 系统
@@ -59,6 +60,7 @@ CHAPTERS = [
 
 网络与记忆
 · web_get        抓网页正文
+· http_request   调 API：GET/POST/PUT/PATCH/DELETE，带请求头、JSON 体，返回状态码与正文
 · memory_add     记一条长期事实
 · memory_search  检索长期记忆
 · log_tail       读运行日志

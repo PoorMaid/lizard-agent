@@ -1,4 +1,5 @@
 import json
+import re
 import tkinter as tk
 
 from core import diff as diffmod, git as gitlib
@@ -12,7 +13,10 @@ RISK_TEXT = {
     "fs_write": "要写入或覆盖文件",
     "fs_edit": "要修改这个文件的指定片段",
     "fs_mkdir": "要新建目录",
+    "fs_copy": "要复制文件或目录",
+    "fs_move": "要移动或重命名文件/目录",
     "app_open": "要打开外部程序或网址",
+    "http_request": "要发一个 HTTP 请求",
     "git_add": "要把改动加入 Git 暂存区",
     "git_commit": "要提交 Git 版本（会写进历史）",
 }
@@ -72,6 +76,11 @@ class ApproveDialog(tk.Toplevel):
         try:
             if name == "fs_edit":
                 return diffmod.preview_file(str(args.get("path")), str(args.get("old") or ""), str(args.get("new") or ""))
+            if name in ("fs_copy", "fs_move"):
+                over = args.get("overwrite")
+                if isinstance(over, str):
+                    over = over.strip().lower() in ("1", "true", "yes", "on", "是")
+                return "源：%s\n目标：%s\n覆盖：%s" % (args.get("path"), args.get("dest"), "是" if over else "否")
             if name == "fs_write":
                 content = str(args.get("content") or "")
                 mode = args.get("mode") or "append"
@@ -86,6 +95,30 @@ class ApproveDialog(tk.Toplevel):
                 return "要打开持久终端：%s\n\n目录：%s\n\n终端会一直保留目录和环境，适合连续命令；关闭窗口会自动结束。" % (args.get("id") or "main", args.get("cwd") or "（工作目录）")
             if name == "term_send":
                 return "终端：%s\n\n要发送的命令：\n%s\n\n每次发送都会单独确认。" % (args.get("id") or "main", args.get("command") or "")
+            if name == "http_request":
+                method = str(args.get("method") or "GET").upper()
+                url = str(args.get("url") or "")
+                headers = args.get("headers")
+                if isinstance(headers, str):
+                    try:
+                        headers = json.loads(headers)
+                    except Exception:
+                        headers = {}
+                rows = []
+                if isinstance(headers, dict):
+                    for k, v in headers.items():
+                        val = "***" if re.search(r"(?i)(auth|cookie|token|key|secret|password)", str(k)) else str(v)
+                        rows.append("  %s: %s" % (k, val))
+                text = "方法：%s\n地址：%s\n" % (method, url)
+                if rows:
+                    text += "请求头：\n" + "\n".join(rows) + "\n"
+                body = args.get("body")
+                js = args.get("json_body")
+                if js not in (None, ""):
+                    text += "\nJSON 体：\n" + json.dumps(js, ensure_ascii=False, indent=2)[:2500]
+                elif body:
+                    text += "\n正文：\n" + str(body)[:2500]
+                return text + "\n\n会真的发到目标地址，返回状态码和响应正文。"
             if name == "git_add":
                 target = args.get("path") or "."
                 st = gitlib.status()

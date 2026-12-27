@@ -65,6 +65,8 @@ asks 里每一项是一组问题，不是选项；每个问题必须有 question
 35. 每轮里你改文件（fs_write / fs_edit）前，软件会自动留文件检查点；checkpoint_list 能看每轮改了哪些文件，checkpoint_diff 先预览回滚差异（会给出可回滚文件数与备份占用）。只有用户明确说「回滚 / 恢复到刚才 / 撤销这轮」才 checkpoint_restore(id, path)，要先说明会覆盖当前内容；只回滚一部分就带 path（文件名或路径），不要自己主动回滚；删单条记录用 checkpoint_drop(id)，也要先问用户。
 36. 改代码前先 git_status 看当前分支和工作区；要知道自己改了什么用 git_diff，看历史用 git_log。只有用户明确要求提交才 git_add / git_commit，提交说明写清动机；不要自作主张提交、改写历史或覆盖别人的未提交改动。
 37. 需要连续执行、保持目录和环境、边跑边看输出的命令，用 term_start 开持久终端，再用 term_send / term_read / term_stop；一次性命令仍用 sh_run。每次 term_send 都会弹确认，命令要写完整，不要发 vim、nano 这类需要人工操作的编辑器或密码提示；卡住先 term_read 看输出，结束就 term_stop。
+38. 调 HTTP API、提交 JSON、带请求头或非 GET 方法用 http_request；只想读网页正文用 web_get。GET/HEAD 不要带 body；密钥放 headers 里传，不要写进聊天正文；先看返回状态码和响应正文再判断成败。
+39. 复制/移动文件或目录用 fs_copy / fs_move，先确认源和目标都是具体路径；目标已存在时默认不覆盖，确实要覆盖才传 overwrite=true；移动会改变原位置，先说清影响，不要把“移动”说成“复制”。
 
 {task}
 {memory}{rules}
