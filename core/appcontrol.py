@@ -364,6 +364,68 @@ def env_status():
     return {"ok": True, "text": "\n".join(lines)}
 
 
+def env_bootstrap(on_progress=None, cancel=None):
+    specs = (
+        ("Python", "3.13", pythonenv.installed, pythonenv.install),
+        ("Node.js", "22", nodeenv.installed, nodeenv.install),
+        ("Git", "", gitenv.installed, gitenv.install),
+    )
+    targets = []
+    skipped = []
+    for label, version, probe, installer in specs:
+        try:
+            rows = probe()
+        except Exception as e:
+            LOG.warn("appcontrol", "检测 %s 失败：%s" % (label, e))
+            rows = []
+        if rows:
+            skipped.append(label)
+        else:
+            targets.append((label, version, installer))
+    if not targets:
+        if on_progress:
+            on_progress("done", 100, "运行环境已齐全")
+        return {"ok": True, "text": "运行环境已齐全，不需要补齐：%s" % "、".join(skipped)}
+    total = len(targets)
+    lines = ["运行环境补齐："]
+    failed = []
+    cancelled = False
+    for idx, (label, version, installer) in enumerate(targets):
+        if cancel is not None and cancel.is_set():
+            lines.append("- 已取消，剩余运行时未安装")
+            cancelled = True
+            break
+        base = 100.0 * idx / total
+        span = 100.0 / total
+        def progress(stage, pct, text, label=label, base=base, span=span):
+            if on_progress:
+                on_progress(stage, base + span * max(0, min(100, int(pct or 0))) / 100.0, "%s：%s" % (label, text))
+        if on_progress:
+            progress("prepare", 0, "准备安装")
+        try:
+            res = installer(version, on_progress=progress, cancel=cancel)
+        except Exception as e:
+            res = {"ok": False, "text": "%s 安装异常：%s" % (label, e)}
+        ok = bool((res or {}).get("ok"))
+        text = str((res or {}).get("text") or "").strip()
+        lines.append("- %s：%s%s" % (label, "完成" if ok else "失败", ("  " + text[:180]) if text else ""))
+        if not ok:
+            failed.append(label)
+            if "已取消" in text:
+                lines.append("- 已取消，剩余运行时未安装")
+                cancelled = True
+                break
+    if skipped:
+        lines.append("原本已就绪：%s" % "、".join(skipped))
+    if failed:
+        lines.append("未完成：%s；检查网络或组件页日志后重试。" % "、".join(failed))
+    elif cancelled:
+        lines.append("补齐已停止，新装的运行时会加入当前软件 PATH。")
+    else:
+        lines.append("补齐结束；新装的运行时会加入当前软件 PATH。")
+    return {"ok": not failed and not cancelled, "text": "\n".join(lines)}
+
+
 def component_list(cfg=None):
     lines = []
     for it in components.status(cfg):

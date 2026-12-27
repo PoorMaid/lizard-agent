@@ -7,7 +7,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import appcontrol, policy, pythonenv, toolgroups, tools
+from unittest.mock import patch
+
+from core import appcontrol, gitenv, nodeenv, policy, pythonenv, toolgroups, tools
 from core.config import Store
 from core import questions
 
@@ -45,9 +47,21 @@ def main():
         script = pythonenv.run(file=path, args=["中文参数"])
         ck("python.run_file", script["ok"] and "arg=中文参数" in script["text"], script)
         ck("python.run_bad_version", pythonenv.run(code="print(1)", version="2.7")["ok"] is False)
-    ck("tools.total", len(tools.TOOLS) == 96, len(tools.TOOLS))
+    ck("tools.total", len(tools.TOOLS) == 97, len(tools.TOOLS))
     env = tools.run("env_status", {}, cfg=Store(path=os.path.join(tempfile.mkdtemp(), "config.json")))
     ck("env.status", env["ok"] and "Python" in env["text"] and "Node.js" in env["text"] and "Git" in env["text"], env)
+    calls = []
+    def fake_install(label):
+        def run(version="", on_progress=None, cancel=None):
+            calls.append(label)
+            if on_progress:
+                on_progress("download", 50, "测试")
+            return {"ok": True, "text": label + " 装好"}
+        return run
+    with patch.object(pythonenv, "installed", return_value=[]), patch.object(nodeenv, "installed", return_value=[]), patch.object(gitenv, "installed", return_value=[]), patch.object(pythonenv, "install", side_effect=fake_install("Python")), patch.object(nodeenv, "install", side_effect=fake_install("Node")), patch.object(gitenv, "install", side_effect=fake_install("Git")):
+        boot = appcontrol.env_bootstrap()
+    ck("env.bootstrap", boot["ok"] and calls == ["Python", "Node", "Git"] and "补齐结束" in boot["text"], (boot, calls))
+    ck("env.bootstrap_policy", "env_bootstrap" in policy.ALWAYS_ASK and "env_bootstrap" in toolgroups.GROUPS["系统"])
     groups = dict(tools.grouped())
     ck("tools.group_new", "config_set" in groups.get("系统", ()) and "python_install" in groups.get("系统", ()) and "python_run" in groups.get("系统", ()))
     ck("component.group", "component_install" in groups.get("系统", ()))

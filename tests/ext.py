@@ -205,7 +205,7 @@ def test_checkpoints():
 
 def test_tools():
     cfg, d = temp_cfg()
-    ck("tools.count", len(tools.TOOLS) == 96, len(tools.TOOLS))
+    ck("tools.count", len(tools.TOOLS) == 97, len(tools.TOOLS))
     ck("tools.skill_meta", tools.meta_of("skill_run")["risky"] is True)
     ck("tools.skill_list", "文件体检" in tools.run("skill_list", {}, cfg=cfg)["text"])
     ck("tools.rules_add", tools.run("rules_add", {"action": "allow", "tool": "fs_read", "pattern": "*.md"}, cfg=cfg)["ok"])

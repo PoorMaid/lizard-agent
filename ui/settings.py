@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import gitenv, nodeenv, providers, pythonenv
+from core import appcontrol, gitenv, nodeenv, providers, pythonenv
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -259,7 +259,15 @@ class Settings(tk.Toplevel):
     def build_env(self):
         p = self.tab_env
         p.columnconfigure(0, weight=1)
-        theme.label(p, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python；默认用户级静默安装，不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(760), justify="left").grid(row=0, column=0, sticky="w", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
+        head = theme.frame(p)
+        head.grid(row=0, column=0, sticky="we", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
+        head.columnconfigure(0, weight=1)
+        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python；默认用户级静默安装，不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
+        self.boot_btn = theme.button(head, "一键补齐缺失", self.bootstrap_env, kind="primary", small=True)
+        self.boot_btn.grid(row=0, column=1, sticky="e", padx=(theme.px(8), 0))
+        self.boot_cancel_btn = theme.button(head, "停止补齐", self.cancel_bootstrap, small=True)
+        self.boot_cancel_btn.grid(row=0, column=2, sticky="e", padx=(theme.px(6), 0))
+        self.boot_cancel_btn.configure(state="disabled")
         self.py_out = theme.text_widget(p, height=8, mono=True)
         self.py_out.grid(row=1, column=0, sticky="nsew", padx=theme.px(10))
         p.rowconfigure(1, weight=1)
@@ -314,6 +322,79 @@ class Settings(tk.Toplevel):
         self.py_busy = False
         self.node_cancel = threading.Event()
         self.node_busy = False
+        self.boot_cancel = threading.Event()
+        self.boot_busy = False
+        self.refresh_python()
+        self.refresh_node()
+        self.refresh_git()
+
+    def bootstrap_env(self):
+        if self.boot_busy:
+            self.app.toast("已经有运行环境补齐任务在跑")
+            return
+        if self.py_busy or self.node_busy:
+            self.app.toast("先等当前 Python / Node 安装结束")
+            return
+        if not messagebox.askyesno("补齐运行环境", "会依次安装当前缺失的 Python、Node.js、Git：只装缺的，已就绪的不动。需要联网，下载和安装可能要几分钟。继续？", parent=self):
+            return
+        self.boot_busy = True
+        self.boot_cancel.clear()
+        self.boot_btn.configure(state="disabled")
+        self.boot_cancel_btn.configure(state="normal")
+        self.py_bar["value"] = 0
+        self.py_detail.configure(text="一键补齐中：先检测 Python / Node.js / Git，再按缺失顺序安装。")
+
+        def work(cancel):
+            def progress(stage, pct, text):
+                self.ui(lambda: self.bootstrap_progress(stage, pct, text))
+            res = {"ok": False, "text": "补齐任务异常结束"}
+            try:
+                res = appcontrol.env_bootstrap(on_progress=progress, cancel=self.boot_cancel)
+            except Exception as e:
+                res = {"ok": False, "text": "补齐任务失败：%s" % e}
+            finally:
+                self.ui(lambda: self.bootstrap_done(res))
+
+        task = self.app.tasks.spawn("env_bootstrap", lambda cancel: work(cancel), exclusive=True)
+        if task is None:
+            self.boot_busy = False
+            self.boot_btn.configure(state="normal")
+            self.boot_cancel_btn.configure(state="disabled")
+            self.app.toast("已有运行环境任务在跑")
+
+    def cancel_bootstrap(self):
+        if not self.boot_busy:
+            return
+        self.boot_cancel.set()
+        self.boot_cancel_btn.configure(state="disabled")
+        self.py_detail.configure(text="已发出停止请求；当前下载分块结束后停止，剩余运行时不再安装。")
+
+    def bootstrap_progress(self, stage, pct, text):
+        try:
+            self.py_bar["value"] = max(0, min(100, int(pct or 0)))
+            self.py_state.configure(text=str(text or stage)[:90], fg=theme.ACCENT if stage in ("download", "install", "done") else theme.DIM)
+            self.py_detail.configure(text=str(text or "")[:300])
+        except Exception:
+            pass
+
+    def bootstrap_done(self, res):
+        self.boot_busy = False
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        self.boot_btn.configure(state="normal")
+        self.boot_cancel_btn.configure(state="disabled")
+        text = (res or {}).get("text") or "补齐结束"
+        self.py_detail.configure(text=text[:600])
+        if (res or {}).get("ok"):
+            self.py_bar["value"] = 100
+            self.py_state.configure(text="环境已补齐", fg=theme.ACCENT)
+            self.app.toast("运行环境补齐完成")
+        else:
+            self.py_state.configure(text="有运行时未装好", fg=theme.ERR)
+            messagebox.showerror("补齐运行环境", text, parent=self)
         self.refresh_python()
         self.refresh_node()
         self.refresh_git()
