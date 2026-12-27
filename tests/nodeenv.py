@@ -29,6 +29,8 @@ def main():
         ck("node.resolve_bad", nodeenv.resolve("22.x")[0] is None)
         url, err = nodeenv.archive_url("22.20.0")
         ck("node.archive_url", not err and url.endswith("node-v22.20.0-win-x64.zip"), url)
+        urls, err = nodeenv.archive_urls("22.20.0")
+        ck("node.archive_mirrors", not err and len(urls) == 2 and "npmmirror.com" in urls[1], (urls, err))
     finally:
         nodeenv.latest_versions = old
     rows = nodeenv.installed()
@@ -51,10 +53,18 @@ def main():
         nodeenv.RUNTIME = runtime
         nodeenv.IS_WIN = True
         nodeenv._probe = lambda p: "1.2.3" if str(p).lower().endswith("node.exe") and os.path.exists(p) else ""
-        nodeenv._download = lambda url, path, on_progress=None, cancel=None: (shutil.copy(fake, path) and True, "")
+        calls = []
+        def fake_download(url, path, on_progress=None, cancel=None):
+            calls.append(url)
+            if len(calls) == 1:
+                return False, "模拟官方源失败"
+            shutil.copy(fake, path)
+            return True, ""
+        nodeenv._download = fake_download
         nodeenv._checksum = lambda v: ("", "skip")
         res = nodeenv.install("1.2.3")
         ck("node.install_fake", res.get("ok") and os.path.isfile(os.path.join(runtime, "1.2.3", "node.exe")), res)
+        ck("node.install_fallback", len(calls) == 2 and "npmmirror.com" in calls[1], calls)
     finally:
         nodeenv.RUNTIME, nodeenv.IS_WIN, nodeenv._probe, nodeenv._download, nodeenv._checksum = old
     ck("node.tools", all(x in tools.TOOLS for x in ("node_versions", "node_list", "node_run", "node_install")))

@@ -194,13 +194,22 @@ def arch_name():
     return "x64"
 
 
-def archive_url(version):
+def archive_urls(version):
     v = clean_version(version)
     if not valid_version(v):
         v, err = resolve(version)
         if err:
-            return "", err
-    return "https://nodejs.org/dist/v%s/node-v%s-win-%s.zip" % (v, v, arch_name()), ""
+            return [], err
+    name = "node-v%s-win-%s.zip" % (v, arch_name())
+    return [
+        "https://nodejs.org/dist/v%s/%s" % (v, name),
+        "https://cdn.npmmirror.com/binaries/node/v%s/%s" % (v, name),
+    ], ""
+
+
+def archive_url(version):
+    urls, err = archive_urls(version)
+    return (urls[0] if urls else ""), err
 
 
 def _report(cb, stage, pct, text):
@@ -290,15 +299,24 @@ def install(version="", on_progress=None, cancel=None):
     if _probe(os.path.join(target, "node.exe")):
         activate()
         return {"ok": True, "text": "Node %s 已存在：%s" % (v, os.path.join(target, "node.exe")), "version": v, "path": target}
-    url = "https://nodejs.org/dist/v%s/node-v%s-win-%s.zip" % (v, v, arch_name())
+    urls, err = archive_urls(v)
+    if err:
+        return {"ok": False, "text": err}
     _report(on_progress, "resolve", 2, "准备安装 Node %s" % v)
     tmp = tempfile.mkdtemp(prefix="lizard-node-")
     path = os.path.join(tmp, "node.zip")
     unpack = os.path.join(tmp, "unpack")
     try:
-        ok, err = _download(url, path, on_progress, cancel)
+        ok = False
+        last_err = ""
+        for idx, url in enumerate(urls):
+            if idx:
+                _report(on_progress, "download", 1, "官方源失败，切换备用镜像 %d/%d" % (idx + 1, len(urls)))
+            ok, last_err = _download(url, path, on_progress, cancel)
+            if ok:
+                break
         if not ok:
-            return {"ok": False, "text": err}
+            return {"ok": False, "text": last_err or "Node 安装包下载失败"}
         want, why = _checksum(v)
         if want:
             got = _sha256(path)

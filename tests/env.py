@@ -25,6 +25,8 @@ def main():
     ck("python.resolve_full", full == "3.13.9" and not err, (full, err))
     url, err = pythonenv.installer_url("3.13.9")
     ck("python.installer_url", url.endswith(".exe") and "python.org" in url and not err, (url, err))
+    urls, err = pythonenv.installer_urls("3.13.9")
+    ck("python.installer_mirrors", not err and len(urls) == 3 and "huaweicloud.com" in urls[1] and "aliyun.com" in urls[2], (urls, err))
     ck("python.installed_scan", isinstance(pythonenv.installed(), list))
     if os.name != "nt":
         ck("python.install_windows_only", pythonenv.install("3.13")["ok"] is False)

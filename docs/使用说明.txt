@@ -230,7 +230,7 @@ HTTP 接口：要调 API、提交 JSON 或带请求头时，直接说地址、�
   · 三个安装都有进度、可取消，关掉设置页不会中止后台任务；运行体检和「诊断」会显示实际路径与来源。
 AI 也能直接调：env_status 先看 Python / Node / Git 全貌；python_list / python_versions / python_install；node_list / node_versions / node_install；git_list / git_versions / git_install；component_list / component_install / component_remove。
 装好后 AI 用 python_run 或 node_run 运行代码或脚本：code 和 file 二选一，可带 args、cwd、timeout。运行任意代码、安装运行时和组件都会弹确认。
-缺离线语音模型、Windows 中文 OCR、示例技能或 Git 时，AI 可以直接 component_install(id) 装，不必让你去页面点；Git 也可以用 git_versions 看版本、git_install(version="2.56.1.2") 指定版本装，装好后 Git 工具、sh_run 里的 git、AI 的提交/差异操作直接可用。
+Python / Node.js 下载优先官方源，官方源失败会自动切华为云、阿里云或 npmmirror 镜像；Node 包仍按官方 SHA256 校验。缺离线语音模型、Windows 中文 OCR、示例技能或 Git 时，AI 可以直接 component_install(id) 装，不必让你去页面点；Git 也可以用 git_versions 看版本、git_install(version="2.56.1.2") 指定版本装，装好后 Git 工具、sh_run 里的 git、AI 的提交/差异操作直接可用。
 软件配置也能交给 AI：
   · config_get 看全部公开配置或单项（密钥、Cookie、token 自动打码）。
   · config_set 改一项并保存，支持 a.b 嵌套；数字、布尔、JSON 会自动识别，改完界面重载。

@@ -193,13 +193,22 @@ def arch_name():
     return "amd64" if bits == "64bit" else ""
 
 
-def installer_url(version):
+def installer_urls(version):
     v, err = resolve(version)
     if err:
-        return "", err
+        return [], err
     arch = arch_name()
     name = "python-%s%s.exe" % (v, ("-" + arch) if arch else "")
-    return "https://www.python.org/ftp/python/%s/%s" % (v, name), ""
+    return [
+        "https://www.python.org/ftp/python/%s/%s" % (v, name),
+        "https://mirrors.huaweicloud.com/python/%s/%s" % (v, name),
+        "https://mirrors.aliyun.com/python-release/windows/%s" % name,
+    ], ""
+
+
+def installer_url(version):
+    urls, err = installer_urls(version)
+    return (urls[0] if urls else ""), err
 
 
 def _report(cb, stage, pct, text):
@@ -289,16 +298,23 @@ def install(version="", on_progress=None, cancel=None):
     v, err = resolve(version)
     if err:
         return {"ok": False, "text": err}
-    url, err = installer_url(v)
+    urls, err = installer_urls(v)
     if err:
         return {"ok": False, "text": err}
     _report(on_progress, "resolve", 2, "准备安装 Python %s" % v)
     tmp = tempfile.mkdtemp(prefix="lizard-python-")
-    path = os.path.join(tmp, os.path.basename(url))
+    path = os.path.join(tmp, os.path.basename(urls[0]))
     try:
-        ok, err = _download(url, path, on_progress, cancel)
+        ok = False
+        last_err = ""
+        for idx, url in enumerate(urls):
+            if idx:
+                _report(on_progress, "download", 1, "官方源失败，切换备用镜像 %d/%d" % (idx + 1, len(urls)))
+            ok, last_err = _download(url, path, on_progress, cancel)
+            if ok:
+                break
         if not ok:
-            return {"ok": False, "text": err}
+            return {"ok": False, "text": last_err or "安装包下载失败"}
         _report(on_progress, "install", 100, "开始静默安装")
         ok, log = _run_installer(path, on_progress, cancel)
         if not ok:
