@@ -54,6 +54,8 @@ def main():
     ck("tools.config_value", abs(float(c.get("temperature")) - 0.4) < 0.001)
     ck("tools.config_secret_string", tools.run("config_set", {"key": "custom.key", "value": "123456"}, cfg=c)["ok"] and c.get("custom", {}).get("key") == "123456")
     ck("app.info", json.loads(appcontrol.app_info()["text"])["frozen"] is False)
+    ck("app.policy_guarded", appcontrol.app_action("policy", "yolo")["ok"] is False)
+    ck("app.session_guarded", appcontrol.app_action("new_session")["ok"] is False)
     print("失败 0 项")
     print("全部通过")
 

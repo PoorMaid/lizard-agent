@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.16"
+VERSION = "1.14.17"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -50,6 +50,9 @@ def selftest(with_ui=False):
                 raise RuntimeError("诊断页缺失")
             if not app.comp_panel.winfo_exists():
                 raise RuntimeError("组件页缺失")
+            from core import capabilities
+            if not capabilities.get("policy_set") or not capabilities.get("policy_set").get("risky"):
+                raise RuntimeError("权限切换没有走确认")
             from ui.settings import Settings
             st = Settings(app, app, "环境")
             st.update_idletasks()

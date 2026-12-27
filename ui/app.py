@@ -568,17 +568,17 @@ class App(tk.Tk):
     def register_caps(self):
         caps = [
             ("panel", "切换右栏页签：步骤/计划/定时/工作流/编队/语音/扩展/技能/规则/检查点/日志/记忆，参数 page", "page", self._cap_panel, "界面"),
-            ("policy_set", "设置权限档位：strict 每次确认 / auto 常规放行 / yolo 全放开，参数 mode", "mode", self._cap_policy, "界面"),
+            ("policy_set", "设置权限档位：strict 每次确认 / auto 常规放行 / yolo 全放开，参数 mode", "mode", self._cap_policy, "界面", True),
             ("plan_mode", "开关计划模式（只读，先把方案写进计划板），参数 on", "on", self._cap_plan, "界面"),
             ("mode_set", "切换单脑 solo / 编队 fleet，参数 mode", "mode", self._cap_mode, "界面"),
-            ("session_new", "新建空会话（当前对话保留，不清空）", "", self._cap_session_new, "会话"),
+            ("session_new", "新建空会话（当前会话文件保留；会清空当前界面）", "", self._cap_session_new, "会话", True),
             ("session_list", "列出本地会话：标题、消息数、id", "", self._cap_session_list, "会话"),
             ("session_search", "按关键词搜本地会话正文和标题，参数 query, limit, scope(all|title|user|assistant)", "query, limit, scope", self._cap_session_search, "会话"),
             ("session_open", "打开某个会话，参数 query（id 或标题片段）", "query", self._cap_session_open, "会话"),
             ("session_rename", "改会话标题，参数 id, title", "id, title", self._cap_session_rename, "会话"),
-            ("session_delete", "删除一个会话，参数 id", "id", self._cap_session_delete, "会话"),
+            ("session_delete", "删除一个会话，参数 id", "id", self._cap_session_delete, "会话", True),
             ("session_export", "把会话导出成 md，参数 id, path", "id, path", self._cap_session_export, "会话"),
-            ("chat_clear", "清空当前对话与上下文（本地会话文件不动）", "", self._cap_chat_clear, "界面"),
+            ("chat_clear", "清空当前对话与上下文（本地会话文件不动）", "", self._cap_chat_clear, "界面", True),
             ("quote_message", "把一段文字放进输入框作为引用，参数 text", "text", self._cap_quote, "界面"),
             ("voice_read", "用系统语音朗读一段文字，参数 text", "text", self._cap_voice, "界面"),
             ("plugin_reload", "重载本地插件目录里的 .py", "", self._cap_plugin, "扩展"),
@@ -588,8 +588,10 @@ class App(tk.Tk):
             ("hotkey_set", "设置全局唤醒热键，参数 key（如 ctrl+alt+l）", "key", self._cap_hotkey, "扩展"),
             ("skill_reload", "重新扫描本地技能目录并刷新「技能」页", "", self._cap_skill, "技能"),
         ]
-        for name, desc, args, fn, group in caps:
-            capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
+        for item in caps:
+            name, desc, args, fn, group = item[:5]
+            risky = bool(item[5]) if len(item) > 5 else False
+            capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), risky=risky, ui=True, group=group)
 
     def _cap_panel(self, args):
         return self._ui_sync(self._panel_now, args)

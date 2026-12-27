@@ -201,8 +201,7 @@ def app_action(action="", arg=""):
         ok = _notify("panel", str(arg or ""))
         return {"ok": ok, "text": ("已切到「%s」" % arg) if ok else "当前没有界面可切换页签"}
     if act in ("policy", "set_policy"):
-        ok = _notify("policy", str(arg or ""))
-        return {"ok": ok, "text": ("已切换权限：%s" % arg) if ok else "当前没有界面可切换权限"}
+        return {"ok": False, "text": "权限档位请用 policy_set(mode=...)，它会先弹确认；app_action 不直接改权限。"}
     if act in ("plan_mode", "plan"):
         ok = _notify("plan_mode", str(arg or "on"))
         return {"ok": ok, "text": "已切换计划模式" if ok else "当前没有界面可切换计划模式"}
@@ -210,8 +209,7 @@ def app_action(action="", arg=""):
         ok = _notify("mode", str(arg or ""))
         return {"ok": ok, "text": ("已切换模式：%s" % arg) if ok else "当前没有界面可切换模式"}
     if act in ("new_session", "session_new"):
-        ok = _notify("new_session", "")
-        return {"ok": ok, "text": "已新建会话" if ok else "当前没有界面可新建会话"}
+        return {"ok": False, "text": "新建会话请用 session_new，它会先弹确认；app_action 不直接清空当前界面。"}
     if act == "open_search":
         ok = _notify("open_search", str(arg or ""))
         return {"ok": ok, "text": "已打开搜索" if ok else "当前没有界面可搜索"}
