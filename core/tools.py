@@ -1041,6 +1041,10 @@ def python_list():
     return appcontrol.python_list()
 
 
+def python_run(code="", file="", args=None, version="", cwd="", timeout=60):
+    return appcontrol.python_run(code, file, args, version, cwd, timeout)
+
+
 def python_install(version=""):
     return appcontrol.python_install(version)
 
@@ -1121,9 +1125,10 @@ TOOLS = {
     "config_set": {"desc": "改软件配置并保存：key 支持 a.b 嵌套，value 会自动识别数字/布尔/JSON；改完会重载界面，校验失败会自动修正", "risky": True, "fn": config_set, "args": "key, value"},
     "config_reset": {"desc": "把一项软件配置恢复默认值，key 支持 a.b 嵌套", "risky": True, "fn": config_reset, "args": "key"},
     "app_info": {"desc": "看软件版本、是否打包运行、Python、系统、配置目录和数据目录", "risky": False, "fn": app_info, "args": ""},
-    "app_action": {"desc": "操作软件界面：open_settings 打开设置（arg 可传 引擎/网页注入/行为/数据/环境）、open_env 打开环境、open_data_dir 打开数据目录、open_logs 打开日志、refresh 刷新界面、toast 弹提示、check_update 查更新", "risky": False, "fn": app_action, "args": "action, arg"},
+    "app_action": {"desc": "操作软件界面：open_settings 打开设置（arg 可传 引擎/网页注入/行为/数据/环境）、open_env 打开环境、panel 切右栏页签（arg 步骤/计划/日志/记忆等）、policy 切权限（arg strict/auto/yolo）、plan_mode 开关计划模式、mode 切 solo/fleet、new_session 新建会话、open_search/open_tutorial/open_components/open_web_test、open_data_dir/open_logs、refresh、toast、check_update", "risky": False, "fn": app_action, "args": "action, arg"},
     "python_versions": {"desc": "列出 python.org 当前可安装的 Python 正式版，参数 limit", "risky": False, "fn": python_versions, "args": "limit"},
     "python_list": {"desc": "检测本机已安装的 Python（版本、路径、来源），不需要软件自带 Python", "risky": False, "fn": python_list, "args": ""},
+    "python_run": {"desc": "用指定 Python 版本运行一段代码或脚本：code 和 file 二选一，可带 args、cwd、timeout；不选版本用最新已装版本", "risky": True, "fn": python_run, "args": "code, file, args, version, cwd, timeout"},
     "python_install": {"desc": "一键静默安装指定 Python 正式版（Windows 用户级安装，不要求管理员）；version 可写 3.13 或 3.13.9，不填按最新稳定版", "risky": True, "fn": python_install, "args": "version"},
     "image_read": {"desc": "读一张图片：尺寸 + 系统 OCR 文字（截图、照片里的字都能读），参数 path", "risky": False, "fn": image_read, "args": "path"},
     "checkpoint_list": {"desc": "列出自动文件检查点（只含 fs_write / fs_edit 改的文件与备份，shell 改的不含），参数 limit, session", "risky": False, "fn": checkpoint_list, "args": "limit, session"},

@@ -197,6 +197,33 @@ def app_action(action="", arg=""):
     if act in ("open_env", "python"):
         ok = _notify("open_settings", "环境")
         return {"ok": ok, "text": "已打开环境设置" if ok else "当前没有界面可以打开环境设置"}
+    if act in ("panel", "open_panel"):
+        ok = _notify("panel", str(arg or ""))
+        return {"ok": ok, "text": ("已切到「%s」" % arg) if ok else "当前没有界面可切换页签"}
+    if act in ("policy", "set_policy"):
+        ok = _notify("policy", str(arg or ""))
+        return {"ok": ok, "text": ("已切换权限：%s" % arg) if ok else "当前没有界面可切换权限"}
+    if act in ("plan_mode", "plan"):
+        ok = _notify("plan_mode", str(arg or "on"))
+        return {"ok": ok, "text": "已切换计划模式" if ok else "当前没有界面可切换计划模式"}
+    if act in ("mode", "set_mode"):
+        ok = _notify("mode", str(arg or ""))
+        return {"ok": ok, "text": ("已切换模式：%s" % arg) if ok else "当前没有界面可切换模式"}
+    if act in ("new_session", "session_new"):
+        ok = _notify("new_session", "")
+        return {"ok": ok, "text": "已新建会话" if ok else "当前没有界面可新建会话"}
+    if act == "open_search":
+        ok = _notify("open_search", str(arg or ""))
+        return {"ok": ok, "text": "已打开搜索" if ok else "当前没有界面可搜索"}
+    if act == "open_tutorial":
+        ok = _notify("open_tutorial", "")
+        return {"ok": ok, "text": "已打开教程" if ok else "当前没有界面可打开教程"}
+    if act == "open_components":
+        ok = _notify("open_components", "")
+        return {"ok": ok, "text": "已打开组件中心" if ok else "当前没有界面可打开组件"}
+    if act == "open_web_test":
+        ok = _notify("open_web_test", "")
+        return {"ok": ok, "text": "已打开网页测试" if ok else "当前没有界面可打开网页测试"}
     if act in ("open_data_dir", "open_root"):
         try:
             os.startfile(ROOT) if os.name == "nt" else _open_linux(ROOT)
@@ -257,6 +284,10 @@ def _app_version():
 def python_versions(limit=12):
     rows = pythonenv.latest_versions(limit)
     return {"ok": True, "text": "可用 Python 版本：\n" + "\n".join("- " + v for v in rows) + "\n安装用 python_install(version=\"3.13\")，不填则装最新的稳定版。"}
+
+
+def python_run(code="", file="", args=None, version="", cwd="", timeout=60):
+    return pythonenv.run(code, file, args, version, cwd, timeout)
 
 
 def python_list():

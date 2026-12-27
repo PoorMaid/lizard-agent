@@ -59,13 +59,16 @@ class Settings(tk.Toplevel):
         theme.button(bottom, "取消", self.destroy).pack(side="right", padx=theme.px(8))
         theme.button(bottom, "恢复默认引擎", self.reset_engine, small=True).pack(side="left")
         if tab:
-            for name, child in (("引擎", self.tab_engine), ("网页注入", self.tab_inject), ("行为", self.tab_behavior), ("环境", self.tab_env), ("数据", self.tab_data)):
-                if name == tab or tab in name:
-                    try:
-                        nb.select(child)
-                    except Exception:
-                        pass
-                    break
+            self.select_tab(tab)
+
+    def select_tab(self, tab):
+        for name, child in (("引擎", self.tab_engine), ("网页注入", self.tab_inject), ("行为", self.tab_behavior), ("环境", self.tab_env), ("数据", self.tab_data)):
+            if name == tab or tab in name:
+                try:
+                    self.nb.select(child)
+                except Exception:
+                    pass
+                break
 
     def build_engine(self):
         p = self.tab_engine
@@ -110,9 +113,12 @@ class Settings(tk.Toplevel):
 
     def ui(self, fn):
         try:
-            self.after(0, fn)
+            self.app.ui_post(fn)
         except Exception:
-            pass
+            try:
+                self.after(0, fn)
+            except Exception:
+                pass
 
     def fetch_models(self):
         self.collect()
@@ -270,14 +276,24 @@ class Settings(tk.Toplevel):
         self.py_ver.set("3.14")
         self.py_ver.pack(side="left", padx=theme.px(6))
         theme.button(pick, "安装选中版本", self.install_python, kind="primary", small=True).pack(side="left")
+        self.py_cancel_btn = theme.button(pick, "取消安装", self.cancel_python, small=True)
+        self.py_cancel_btn.pack(side="left", padx=theme.px(6))
+        self.py_cancel_btn.configure(state="disabled")
         theme.button(pick, "刷新可用版本", self.refresh_python, small=True).pack(side="left", padx=theme.px(6))
         self.py_bar = ttk.Progressbar(p, mode="determinate", maximum=100)
         self.py_bar.grid(row=4, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
         self.py_detail = theme.label(p, "", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
         self.py_detail.grid(row=5, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.py_cancel = threading.Event()
+        self.py_busy = False
         self.refresh_python()
 
     def refresh_python(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
         try:
             self.py_out.configure(state="normal")
             self.py_out.delete("1.0", "end")
@@ -323,26 +339,62 @@ class Settings(tk.Toplevel):
         if not version:
             messagebox.showinfo("选择版本", "先选一个 Python 版本；也可以直接输入 3.13 或 3.13.9。", parent=self)
             return
+        if not pythonenv.valid_version(version):
+            messagebox.showinfo("版本格式", "版本要写成 3.13 或 3.13.9，例如 3.14 / 3.13.9。", parent=self)
+            return
+        if self.py_busy:
+            self.app.toast("已经有 Python 安装任务在跑")
+            return
         if not messagebox.askyesno("安装 Python", "将下载并静默安装 Python %s（当前用户，不需要管理员）。安装期间可以继续用软件，完成后再刷新。继续？" % version, parent=self):
             return
+        self.py_busy = True
+        self.py_cancel.clear()
+        try:
+            self.py_cancel_btn.configure(state="normal")
+        except Exception:
+            pass
         self.python_progress("download", 0, "准备下载 Python %s" % version)
-        self.py_detail.configure(text="正在下载安装包，网络慢时会久一点；下载完成后会自动静默安装。")
+        self.py_detail.configure(text="正在下载安装包，网络慢时会久一点；下载完成后会自动静默安装。可以点「取消安装」中止。")
 
         def work(cancel):
             def progress(stage, pct, text):
                 self.ui(lambda: self.python_progress(stage, pct, text))
-            res = pythonenv.install(version, on_progress=progress, cancel=cancel)
-            self.ui(lambda: self.python_done(res))
+            res = {"ok": False, "text": "安装任务异常结束"}
+            try:
+                res = pythonenv.install(version, on_progress=progress, cancel=self.py_cancel)
+            except Exception as e:
+                res = {"ok": False, "text": "安装任务失败：%s" % e}
+            finally:
+                self.ui(lambda: self.python_done(res))
 
-        self.app.tasks.spawn("python_install", lambda cancel: work(cancel), exclusive=True)
+        task = self.app.tasks.spawn("python_install", lambda cancel: work(cancel), exclusive=True)
+        if task is None:
+            self.py_busy = False
+            self.py_cancel_btn.configure(state="disabled")
+            self.app.toast("已有 Python 安装任务在跑")
+
+    def cancel_python(self):
+        if not self.py_busy:
+            return
+        self.py_cancel.set()
+        self.python_progress("cancel", 0, "正在取消安装任务")
+        self.py_detail.configure(text="已发出取消请求；下载会在当前分块结束后停下，安装器会尝试终止。")
 
     def python_done(self, res):
+        self.py_busy = False
+        try:
+            self.py_cancel_btn.configure(state="disabled")
+        except Exception:
+            pass
         text = (res or {}).get("text") or "安装结束"
         self.py_detail.configure(text=text)
-        self.python_progress("done", 100, text)
         if (res or {}).get("ok"):
+            self.python_progress("done", 100, text)
             self.app.toast(text[:120])
+        elif "已取消" in text:
+            self.python_progress("cancelled", 0, "已取消安装")
         else:
+            self.python_progress("done", 100, text)
             messagebox.showerror("Python 安装", text, parent=self)
         self.refresh_python()
 

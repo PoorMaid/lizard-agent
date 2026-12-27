@@ -228,8 +228,9 @@ HTTP 接口：要调 API、提交 JSON 或带请求头时，直接说地址、�
   · 默认当前用户静默安装，不要求管理员；不改系统 PATH，装完刷新即可看到路径。
   · 安装期间可以继续用软件，下载和安装都有进度；关掉设置页不会中止后台任务。
 AI 也能直接调：python_list 看已装版本，python_versions 看可安装版本，python_install(version="3.13") 安装。
+装好后 AI 用 python_run 运行代码或脚本：code 和 file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版本。运行任意 Python 都会弹确认。
 软件配置也能交给 AI：
   · config_get 看全部公开配置或单项（密钥、Cookie、token 自动打码）。
   · config_set 改一项并保存，支持 a.b 嵌套；数字、布尔、JSON 会自动识别，改完界面重载。
-  · config_reset 恢复某项默认值；app_action 打开设置/环境/数据目录/日志，或刷新界面、弹提示。
+  · config_reset 恢复某项默认值；app_action 打开设置/环境/数据目录/日志，切页签/权限/计划模式/单脑编队，新建会话、打开搜索/教程/组件/网页测试，或刷新界面、弹提示。
   · 改配置会弹确认；不确定当前值时先 config_get，不要把 key 发到聊天正文里。

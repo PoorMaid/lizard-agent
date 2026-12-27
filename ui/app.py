@@ -82,6 +82,7 @@ class App(tk.Tk):
         self.sess_query = ""
         self.history = []
         self.toast_job = None
+        self.settings_win = None
         self.hotkey = None
         self.hotkey_ok = False
         self.hotkey_err = ""
@@ -299,10 +300,33 @@ class App(tk.Tk):
             pass
 
     def open_settings(self, tab=""):
-        Settings(self, self, tab)
+        win = getattr(self, "settings_win", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.deiconify()
+                win.lift()
+                win.focus_force()
+                if tab:
+                    win.select_tab(tab)
+                return
+        except Exception:
+            pass
+        self.settings_win = Settings(self, self, tab)
 
     def open_env(self):
         self.open_settings("环境")
+
+    def ui_post(self, fn):
+        if threading.current_thread() is threading.main_thread():
+            try:
+                fn()
+            except Exception:
+                pass
+            return
+        try:
+            self.q.put(("ui_post", fn))
+        except Exception:
+            pass
 
     def _ui_action(self, action, arg=""):
         try:
@@ -342,6 +366,32 @@ class App(tk.Tk):
                 pass
         elif act == "toast":
             self.toast(str(arg or ""))
+        elif act == "panel":
+            res = self._panel_now({"page": str(arg or "")})
+            if not res.get("ok"):
+                self.toast(res.get("text") or "没有这个页签")
+        elif act == "policy":
+            res = self._policy_now({"mode": str(arg or "")})
+            if not res.get("ok"):
+                self.toast(res.get("text") or "权限档位不对")
+        elif act == "plan_mode":
+            res = self._plan_now({"on": str(arg or "").lower() in ("1", "on", "true", "yes", "开")})
+            if not res.get("ok"):
+                self.toast(res.get("text") or "计划模式切换失败")
+        elif act == "mode":
+            res = self._mode_now({"mode": str(arg or "")})
+            if not res.get("ok"):
+                self.toast(res.get("text") or "模式不对")
+        elif act == "new_session":
+            self.new_session()
+        elif act == "open_search":
+            self.open_search()
+        elif act == "open_tutorial":
+            self.open_tutorial()
+        elif act == "open_components":
+            self.open_components()
+        elif act == "open_web_test":
+            self.open_web_test()
 
     def cycle_policy(self):
         m = policy.cycle(self.cfg)
@@ -1531,6 +1581,11 @@ class App(tk.Tk):
     def handle(self, kind, payload):
         if kind == "ui_action":
             self._apply_ui_action(payload.get("action"), payload.get("arg") or "")
+        elif kind == "ui_post":
+            try:
+                payload()
+            except Exception:
+                pass
         elif kind == "ui_call":
             self._run_ui_call(payload)
         elif kind == "stream":

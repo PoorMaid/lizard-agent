@@ -28,10 +28,19 @@ def main():
     ck("python.installed_scan", isinstance(pythonenv.installed(), list))
     if os.name != "nt":
         ck("python.install_windows_only", pythonenv.install("3.13")["ok"] is False)
-    ck("python.always_ask", "python_install" in policy.ALWAYS_ASK and "config_set" in policy.ALWAYS_ASK)
-    ck("tools.total", len(tools.TOOLS) == 84, len(tools.TOOLS))
+    ck("python.always_ask", "python_install" in policy.ALWAYS_ASK and "config_set" in policy.ALWAYS_ASK and "python_run" in policy.ALWAYS_ASK)
+    if pythonenv.installed():
+        code = pythonenv.run(code="print('lizard-py-ok')")
+        ck("python.run_code", code["ok"] and "lizard-py-ok" in code["text"], code)
+        path = os.path.join(tempfile.mkdtemp(), "hello.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("import sys\nprint('arg=' + sys.argv[1])\n")
+        script = pythonenv.run(file=path, args=["中文参数"])
+        ck("python.run_file", script["ok"] and "arg=中文参数" in script["text"], script)
+        ck("python.run_bad_version", pythonenv.run(code="print(1)", version="2.7")["ok"] is False)
+    ck("tools.total", len(tools.TOOLS) == 85, len(tools.TOOLS))
     groups = dict(tools.grouped())
-    ck("tools.group_new", "config_set" in groups.get("系统", ()) and "python_install" in groups.get("系统", ()))
+    ck("tools.group_new", "config_set" in groups.get("系统", ()) and "python_install" in groups.get("系统", ()) and "python_run" in groups.get("系统", ()))
     c = Store(path=os.path.join(tempfile.mkdtemp(), "config.json"))
     ck("config.get_all", "keys" in appcontrol.config_get(c)["text"])
     ck("config.set_number", appcontrol.config_set(c, "temperature", "0.3")["ok"])
