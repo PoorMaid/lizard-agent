@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.7"
+VERSION = "1.14.8"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -44,6 +44,10 @@ def selftest(with_ui=False):
                 raise RuntimeError("聊天区宽度异常：%d" % app.chat.winfo_width())
             if not app.mem.scroll.winfo_exists():
                 raise RuntimeError("记忆页缺少滚动条")
+            if not app.steps.steps_scroll.winfo_exists():
+                raise RuntimeError("步骤页缺少滚动条")
+            if not app.diag_panel.winfo_exists():
+                raise RuntimeError("诊断页缺失")
             app.open_search()
             app.update_idletasks()
             win = getattr(app, "search_win", None)

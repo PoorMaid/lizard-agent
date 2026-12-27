@@ -37,6 +37,7 @@ from .skills import SkillsPanel
 from .policy import PolicyPanel
 from .checkpoints import CheckpointsPanel
 from .inspector import Inspector
+from .diagnostics import DiagnosticsPanel
 from .search import SearchWindow
 from .plan import PlanPanel
 from .settings import Settings
@@ -174,6 +175,7 @@ class App(tk.Tk):
         self.work = WorkPanel(self.nb.body, self)
         self.logs = LogPanel(self.nb.body, self)
         self.mem = MemoryPanel(self.nb.body, self)
+        self.diag_panel = DiagnosticsPanel(self.nb.body, self)
         self.fleet_panel = FleetPanel(self.nb.body, self)
         self.voice_panel = VoicePanel(self.nb.body, self)
         self.nb.add(self.steps, "步骤")
@@ -188,6 +190,7 @@ class App(tk.Tk):
         self.nb.add(self.cp_panel, "检查点")
         self.nb.add(self.logs, "日志")
         self.nb.add(self.mem, "记忆")
+        self.nb.add(self.diag_panel, "诊断")
         center.pack(side="left", fill="both", expand=True)
 
         self.status = theme.frame(self, bg=theme.PANEL2)
@@ -220,7 +223,11 @@ class App(tk.Tk):
             self.open_settings()
             return
         try:
-            parts = urlsplit(url if "://" in url else "https://" + url)
+            raw = url
+            if "://" not in raw:
+                low = raw.lower()
+                raw = ("http://" if low.startswith(("localhost", "127.", "0.0.0.0", "[::1]")) else "https://") + raw
+            parts = urlsplit(raw)
             site = "%s://%s" % (parts.scheme or "https", parts.netloc) if parts.netloc else url
         except Exception:
             site = url
@@ -455,7 +462,7 @@ class App(tk.Tk):
             capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
 
     def _cap_panel(self, args):
-        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem}
+        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem, "诊断": self.diag_panel}
         key = (args.get("page") or "").strip()
         w = pages.get(key)
         if w is None:
@@ -1488,6 +1495,10 @@ class App(tk.Tk):
             self.voice_panel.on_done(payload)
         elif kind == "mic_test":
             self.voice_panel.on_mic_test(payload)
+        elif kind == "asr_file":
+            self.voice_panel.on_asr_file(payload)
+        elif kind == "diag":
+            self.diag_panel.show_rows(payload)
         elif kind == "mic_text":
             self.composer.append_voice(payload)
             try:

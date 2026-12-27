@@ -416,6 +416,18 @@ def test_memory_io():
     repl = Memory(path=os.path.join(d, "repl.json"))
     repl.import_file(path, merge=False)
     ck("memory.import_replace", len(repl.all()) == 1 and "老狼" in repl.core())
+    rec = dst.all()[0]
+    dst.update(rec["id"], "改过的记忆", ["新标签"])
+    ck("memory.update", dst.all()[0]["text"] == "改过的记忆" and dst.all()[0]["tags"] == ["新标签"])
+
+
+def test_diagnostics():
+    from core import diagnostics
+    rows = diagnostics.run({})
+    names = [r["name"] for r in rows]
+    ck("diag.rows", "语音识别" in names and "数据目录" in names and "内置工具" in names, names)
+    ck("diag.status", all(r["status"] in ("ok", "warn", "fail") for r in rows))
+    ck("diag.render", "蜥蜴AI 体检" in diagnostics.render(rows))
 
 
 def main():
@@ -446,6 +458,7 @@ def main():
     test_plan_store()
     test_memory_rank()
     test_memory_io()
+    test_diagnostics()
     print("\n失败 %d 项" % len(FAILS))
     if FAILS:
         print("失败项：" + ", ".join(FAILS))

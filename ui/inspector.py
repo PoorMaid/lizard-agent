@@ -12,7 +12,7 @@ class Inspector(tk.Frame):
         nav = theme.frame(self, bg=theme.PANEL)
         nav.pack(fill="x", padx=theme.px(8), pady=(theme.px(8), theme.px(4)))
         self.nav = nav
-        for i in range(6):
+        for i in range(5):
             nav.grid_columnconfigure(i, weight=1, uniform="nav")
         self.body = theme.frame(self, bg=theme.PANEL)
         self.body.pack(fill="both", expand=True, padx=theme.px(4), pady=(0, theme.px(6)))
@@ -23,7 +23,7 @@ class Inspector(tk.Frame):
         widget.pack_forget()
         self.pages.append((name, widget))
         btn = tk.Button(self.nav, text=name, command=lambda w=widget: self.show(w), bg=theme.CARD, fg=theme.SUB, activebackground=theme.PANEL2, activeforeground=theme.TEXT, relief="flat", bd=0, highlightthickness=0, cursor="hand2", font=theme.FONTS["tiny"], padx=theme.px(2), pady=theme.px(3))
-        btn.grid(row=len(self.pages) // 6, column=len(self.pages) % 6, sticky="ew", padx=theme.px(1), pady=theme.px(1))
+        btn.grid(row=len(self.pages) // 5, column=len(self.pages) % 5, sticky="ew", padx=theme.px(1), pady=theme.px(1))
         btn.bind("<Enter>", lambda e, b=btn: b.configure(bg=theme.PANEL2) if self.current is not widget else None)
         btn.bind("<Leave>", lambda e, b=btn: b.configure(bg=theme.CARD) if self.current is not widget else None)
         self.buttons[name] = btn

@@ -140,6 +140,7 @@ def test_sessions_and_cards():
 
     ck("card.brief_clip", toolcard.brief({"p": "x" * 300}).endswith("…"))
     ck("card.head_running", toolcard.head("sh_run", {"cmd": "dir"}, "运行中").startswith("▸ sh_run"))
+    ck("card.head_compact", "{" not in toolcard.head("sh_run", {"cmd": "dir"}, "运行中"))
     ck("card.head_ok", "完成 1.2s" in toolcard.head("sh_run", {}, ok=True, sec=1.2))
     ck("card.head_fail", "失败 0.4s" in toolcard.head("sh_run", {}, ok=False, sec=0.4))
     ck("card.body_cmd", "命令" in toolcard.body("sh_run", {"cmd": "dir"}) and "还在跑" in toolcard.body("sh_run", {}))

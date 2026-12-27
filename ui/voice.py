@@ -1,7 +1,6 @@
 import os
 import threading
 import tkinter as tk
-from tkinter import filedialog
 
 from core import asr, voice
 from . import theme
@@ -27,7 +26,6 @@ class VoicePanel(tk.Frame):
         row.pack(fill="x", padx=theme.px(10), pady=theme.px(3))
         self.vv = tk.StringVar(value=self.svc.voice_name())
         theme.label(row, "音色", "small", bg=theme.PANEL2).pack(side="left", padx=(theme.px(6), theme.px(4)))
-        names = ["%s | %s" % (k, d) for k, d in voice.VOICES]
         self.combo = tk.OptionMenu(row, self.vv, *[k for k, _ in voice.VOICES])
         self.combo.configure(bg=theme.CARD, fg=theme.TEXT, activebackground=theme.PANEL2, activeforeground=theme.TEXT, highlightthickness=0, bd=0, font=theme.FONTS["small"])
         self.combo.pack(side="left")
@@ -56,6 +54,7 @@ class VoicePanel(tk.Frame):
         head2 = theme.frame(self)
         head2.pack(fill="x", padx=theme.px(10))
         theme.label(head2, "语音识别（离线 SenseVoice）", "small", fg=theme.SUB).pack(side="left")
+        theme.button(head2, "音频转文字", self.transcribe_audio, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(head2, "下载/修复模型", self.download_model, small=True).pack(side="right")
         self.asr_msg = theme.label(self, "", "tiny", fg=theme.DIM)
         self.asr_msg.pack(fill="x", padx=theme.px(12), pady=(theme.px(2), 0))
@@ -199,6 +198,37 @@ class VoicePanel(tk.Frame):
         else:
             self.asr_msg.configure(text="下载失败：%s" % (r.get("err") or "")[:60], fg=theme.ERR)
 
+    def transcribe_audio(self):
+        from tkinter import filedialog, messagebox
+        p = filedialog.askopenfilename(title="选择要转文字的音频", filetypes=[("音频", "*.wav *.mp3 *.m4a *.flac *.ogg *.aac"), ("全部", "*.*")])
+        if not p:
+            return
+        if not asr.model_ready():
+            if messagebox.askyesno("语音模型未下载", "离线语音识别模型约 240MB，还没下载。\n现在下载吗？", parent=self):
+                self.download_model()
+            return
+        self.say("转写音频：%s" % os.path.basename(p))
+        self.asr_msg.configure(text="转写中…", fg=theme.WARN)
+
+        def work(cancel):
+            r = asr.transcribe_file(p)
+            self.app.q.put(("asr_file", r))
+
+        if self.app.tasks.spawn("asr_file", work, exclusive=True) is None:
+            self.say("上一段音频还在转写")
+
+    def on_asr_file(self, r):
+        if r.get("ok"):
+            text = r.get("text") or ""
+            self.asr_msg.configure(text="转写完成：%d 字" % len(text), fg=theme.ACCENT)
+            self.say("转写：%s" % text)
+            self.app.composer.append_voice(text)
+            self.app.toast("音频已转成文字，可编辑后发送")
+        else:
+            self.asr_msg.configure(text="转写失败：%s" % (r.get("text") or "")[:80], fg=theme.ERR)
+            self.say("转写失败：%s" % (r.get("text") or ""))
+            self.app.toast("音频转写失败")
+
     def mic_test(self):
         self.collect()
         self.say("麦克风测试：录 3 秒…")
@@ -224,6 +254,13 @@ class VoicePanel(tk.Frame):
 
     def on_mic_test(self, r):
         if not r.get("ok"):
-            self.say("开麦失败：%s" % (r.get("err") or ""))
+            msg = "开麦失败：%s" % (r.get("err") or "")
+            self.asr_msg.configure(text=msg, fg=theme.ERR)
+            self.say(msg)
+            self.app.toast(msg)
             return
-        self.say("音量 %.0f（阈值 %s）%s" % (r.get("level") or 0, self.rms_e.get(), "，识别：" + (r.get("text") or "（没听清）")))
+        text = r.get("text") or "（没听清）"
+        msg = "音量 %.0f（阈值 %s），识别：%s" % (r.get("level") or 0, self.rms_e.get(), text)
+        self.asr_msg.configure(text=msg, fg=theme.ACCENT if r.get("text") else theme.WARN)
+        self.say(msg)
+        self.app.toast("麦克风正常，识别：%s" % text)

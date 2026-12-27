@@ -128,6 +128,21 @@ class Memory(object):
             self.data["facts"] = [f for f in self.data["facts"] if f.get("id") != fid]
             self.save()
 
+    def update(self, fid, text, tags=None):
+        text = (text or "").strip()[:2000]
+        if not text:
+            return None
+        tags = [str(x)[:40] for x in (tags or []) if str(x).strip()][:12]
+        with self.lock:
+            for f in self.data["facts"]:
+                if f.get("id") == fid:
+                    f["text"] = text
+                    f["tags"] = tags
+                    f["ts"] = int(time.time())
+                    self.save()
+                    return f
+        return None
+
     def clear(self):
         with self.lock:
             self.data = {"facts": [], "summaries": []}

@@ -141,6 +141,10 @@ class ChatView(tk.Frame):
             self.menu.add_separator()
             self.menu.add_command(label="删除选中的 %d 条" % len(self.sel), command=self.delete_selected)
             self.menu.add_command(label="取消多选", command=self.clear_sel)
+        if self.cards:
+            self.menu.add_separator()
+            self.menu.add_command(label="展开全部工具卡", command=lambda: self.set_all_cards(True))
+            self.menu.add_command(label="折叠全部工具卡", command=lambda: self.set_all_cards(False))
         self.menu.add_separator()
         self.menu.add_command(label="朗读这段", command=self.read_sel)
         self.menu.add_command(label="重试上次", command=lambda: self.app.retry_last())
@@ -191,6 +195,7 @@ class ChatView(tk.Frame):
             return
         cut = total - int(self.max_lines * 0.6)
         cut_idx = "%d.0" % max(2, cut)
+        self._drop_cards_in("1.0", cut_idx)
         try:
             self.text.configure(state="normal")
             gone = []
@@ -448,6 +453,16 @@ class ChatView(tk.Frame):
         except Exception:
             pass
         self.text.configure(state="disabled")
+
+    def set_all_cards(self, open_state):
+        for key, card in list(self.cards.items()):
+            card["open"] = bool(open_state)
+            try:
+                self.text.tag_configure(card["bt"], elide=not card["open"])
+            except Exception:
+                pass
+            self._paint_card_head(card)
+        self.app.toast("已展开全部工具卡" if open_state else "已折叠全部工具卡")
 
     def toggle_card(self, key):
         card = self.cards.get(key)

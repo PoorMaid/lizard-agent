@@ -25,8 +25,13 @@ class StepsPanel(tk.Frame):
         top.pack(fill="x", padx=theme.px(8), pady=(theme.px(4), theme.px(4)))
         theme.label(top, "每步可见：思考 / 工具 / 结果 / 重试", "tiny", fg=theme.DIM).pack(side="left")
         theme.button(top, "清空", self.clear, small=True).pack(side="right")
-        self.listbox = tk.Listbox(self, bg=theme.PANEL, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
-        self.listbox.pack(fill="both", expand=True, padx=theme.px(8))
+        wrap = theme.frame(self)
+        wrap.pack(fill="both", expand=True, padx=theme.px(8))
+        self.listbox = tk.Listbox(wrap, bg=theme.PANEL, fg=theme.TEXT, selectbackground="#26455c", selectforeground="#ffffff", relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none")
+        self.steps_scroll = tk.Scrollbar(wrap, orient="vertical", command=self.listbox.yview, bg=theme.CARD, troughcolor=theme.PANEL2, activebackground=theme.ACCENT, bd=0, highlightthickness=0, width=theme.px(10))
+        self.listbox.configure(yscrollcommand=self.steps_scroll.set)
+        self.listbox.pack(side="left", fill="both", expand=True)
+        self.steps_scroll.pack(side="right", fill="y")
         self.listbox.bind("<<ListboxSelect>>", self.on_select)
         self.detail = theme.text_widget(self, height=9, mono=True)
         self.detail.pack(fill="both", expand=True, padx=theme.px(8), pady=(theme.px(6), theme.px(8)))
@@ -247,6 +252,7 @@ class MemoryPanel(tk.Frame):
         bar = theme.frame(self)
         bar.pack(fill="x", padx=theme.px(8), pady=theme.px(8))
         theme.button(bar, "新增", self.add_memory, small=True).pack(side="left")
+        theme.button(bar, "编辑", self.edit_memory, small=True).pack(side="left", padx=(theme.px(6), 0))
         theme.button(bar, "删除选中", self.del_memory, small=True, kind="danger").pack(side="left", padx=(theme.px(6), 0))
         theme.button(bar, "导入", self.import_file, small=True).pack(side="right")
         theme.button(bar, "导出", self.export, small=True).pack(side="right", padx=(0, theme.px(6)))
@@ -314,10 +320,40 @@ class MemoryPanel(tk.Frame):
         MEM.remove(self.items[sel[0]].get("id"))
         self.reload()
 
-    def on_double(self, _e=None):
+    def edit_memory(self):
         sel = self.listbox.curselection()
-        if sel:
-            self.app.chat.append_system("记忆：" + (self.items[sel[0]].get("text") or ""))
+        if not sel:
+            self.app.toast("先选一条记忆")
+            return
+        item = self.items[sel[0]]
+        from core.memory import MEM
+        win = tk.Toplevel(self)
+        win.title("编辑记忆")
+        win.configure(bg=theme.PANEL)
+        win.geometry("%dx%d" % (theme.px(460), theme.px(280)))
+        t = theme.text_widget(win, height=6)
+        t.pack(fill="both", expand=True, padx=theme.px(10), pady=(theme.px(10), theme.px(4)))
+        t.insert("1.0", item.get("text") or "")
+        tagrow = theme.frame(win)
+        tagrow.pack(fill="x", padx=theme.px(10), pady=theme.px(4))
+        theme.label(tagrow, "标签（逗号分隔）", "tiny", fg=theme.DIM).pack(side="left")
+        tag_e = theme.entry(tagrow, width=24)
+        tag_e.pack(side="left", fill="x", expand=True, padx=theme.px(6))
+        tag_e.insert(0, ",".join(item.get("tags") or []))
+        row = theme.frame(win)
+        row.pack(fill="x", padx=theme.px(10), pady=(theme.px(4), theme.px(10)))
+
+        def ok():
+            tags = [x.strip() for x in tag_e.get().split(",") if x.strip()]
+            MEM.update(item.get("id"), t.get("1.0", "end").strip(), tags)
+            win.destroy()
+            self.reload()
+
+        theme.button(row, "保存", ok, kind="primary").pack(side="right")
+        theme.button(row, "取消", win.destroy).pack(side="right", padx=theme.px(6))
+
+    def on_double(self, _e=None):
+        self.edit_memory()
 
     def import_file(self):
         from core.memory import MEM
