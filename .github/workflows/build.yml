@@ -68,7 +68,7 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.18
+            蜥蜴AI Agent · Windows 单文件版 v1.14.19
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 

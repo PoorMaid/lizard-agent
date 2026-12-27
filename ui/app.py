@@ -271,8 +271,9 @@ class App(tk.Tk):
         self.check_engine()
         try:
             wd = (self.cfg.get("workdir") or "").strip()
-            if wd and wd != self.file_panel.root:
-                self.file_panel.set_root(wd)
+            root = wd if wd and os.path.isdir(wd) else self.file_panel.work_root()
+            if root != self.file_panel.root:
+                self.file_panel.set_root(root)
         except Exception:
             pass
         self.update_status()

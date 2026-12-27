@@ -157,10 +157,12 @@ class FilesPanel(tk.Frame):
     def use_file(self, attach=True):
         iid = self.tree.focus()
         node = self.paths.get(iid)
-        if not node or node.get("dir"):
+        if not node:
             return
         path = node["path"]
         if attach:
+            if node.get("dir"):
+                return
             try:
                 self.app.attach_path(path)
             except Exception as e:
