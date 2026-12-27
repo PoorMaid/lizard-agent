@@ -228,7 +228,7 @@ HTTP 接口：要调 API、提交 JSON 或带请求头时，直接说地址、�
   · Node.js：MCP 的 npx、前端项目和 JS 脚本需要它；选 LTS 版本（22 / 22.20.0 这类），点「安装选中版本」。下载官方 zip、校验 SHA256、解压到数据目录，不需要管理员；装好自动把 node 目录加到当前软件 PATH，npm/npx 直接可用。
   · Git：右栏「组件」找到「Git 运行时（MinGit）」，点「安装」；约 50MB，便携解压到数据目录，不需要管理员，不覆盖系统 Git。优先取 Git for Windows 最新正式版，ARM64 没有专用包时自动用 64 位包兼容。
   · 三个安装都有进度、可取消，关掉设置页不会中止后台任务；运行体检和「诊断」会显示实际路径与来源。
-AI 也能直接调：python_list / python_versions / python_install；node_list / node_versions / node_install；git_list / git_versions / git_install；component_list / component_install / component_remove。
+AI 也能直接调：env_status 先看 Python / Node / Git 全貌；python_list / python_versions / python_install；node_list / node_versions / node_install；git_list / git_versions / git_install；component_list / component_install / component_remove。
 装好后 AI 用 python_run 或 node_run 运行代码或脚本：code 和 file 二选一，可带 args、cwd、timeout。运行任意代码、安装运行时和组件都会弹确认。
 缺离线语音模型、Windows 中文 OCR、示例技能或 Git 时，AI 可以直接 component_install(id) 装，不必让你去页面点；Git 也可以用 git_versions 看版本、git_install(version="2.56.1.2") 指定版本装，装好后 Git 工具、sh_run 里的 git、AI 的提交/差异操作直接可用。
 软件配置也能交给 AI：

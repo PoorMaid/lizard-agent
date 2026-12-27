@@ -13,6 +13,7 @@ except Exception as e:
     miniaudio = None
     MINI_ERR = str(e)[:160]
 
+from . import proc
 from .config import ROOT
 from .logs import LOG
 
@@ -70,7 +71,7 @@ def sapi_save(text, path):
     wav = os.path.splitext(path)[0] + ".wav"
     safe = text.replace("'", "''")
     ps = "Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume=100; $s.SetOutputToWaveFile('%s'); $s.Speak('%s'); $s.Dispose()" % (wav.replace("'", "''"), safe)
-    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, timeout=120)
+    r = proc.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, timeout=120)
     if r.returncode != 0 or not os.path.exists(wav):
         raise RuntimeError("SAPI 合成失败：%s" % (r.stderr or b"")[:200])
     return wav

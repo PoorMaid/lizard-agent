@@ -8,6 +8,8 @@ import tempfile
 import threading
 import time
 
+from . import proc
+
 _OCR_STATE = {"checked": False, "ok": False, "note": "", "langs": [], "backend": ""}
 _BACKENDS = ("winsdk", "winrt")
 
@@ -108,7 +110,7 @@ def ocr_capability_name(lang="zh-CN"):
     lang = re.sub(r"[^A-Za-z0-9-]", "", lang or "zh-CN")
     cmd = "(Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*%s*' } | Select-Object -First 1 -ExpandProperty Name)" % lang
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=90)
+        r = proc.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=90)
         lines = [x.strip() for x in _ps_text(r.stdout).splitlines() if x.strip()]
         for line in reversed(lines):
             if line.startswith("Language.OCR"):
@@ -141,7 +143,7 @@ def install_ocr_language(lang="zh-CN", progress=None, cancel=None):
         progress({"stage": "install", "text": "已请求管理员权限，请在系统弹窗点“是”"})
     cmd = "Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -WindowStyle Normal -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','%s')" % b64
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=900)
+        r = proc.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=900)
     except Exception as e:
         return {"ok": False, "text": "启动安装失败：%s" % (str(e)[:200]), "cap": cap}
     raw = ""

@@ -342,6 +342,28 @@ def git_install(version="", cfg=None):
     return gitenv.install(version)
 
 
+def env_status():
+    groups = (
+        ("Python", pythonenv.installed(), 'python_install(version="3.13")'),
+        ("Node.js", nodeenv.installed(), 'node_install(version="22")'),
+        ("Git", gitenv.installed(), 'git_install(version="2.56.1.2")'),
+    )
+    lines = ["运行环境："]
+    missing = []
+    for label, rows, hint in groups:
+        if rows:
+            it = rows[0]
+            lines.append("- %s：%s  %s  [%s]" % (label, it.get("version") or "?", it.get("path") or "", it.get("source") or ""))
+        else:
+            lines.append("- %s：未安装" % label)
+            missing.append("%s（%s）" % (label, hint))
+    if missing:
+        lines.append("缺少：" + "；".join(missing) + "。安装后会加入当前软件 PATH。")
+    else:
+        lines.append("三种外部运行时都已就绪；软件本身仍可独立运行。")
+    return {"ok": True, "text": "\n".join(lines)}
+
+
 def component_list(cfg=None):
     lines = []
     for it in components.status(cfg):

@@ -5,7 +5,7 @@ import subprocess
 import threading
 import time
 
-from . import workspace
+from . import proc, workspace
 from .providers import short_err
 
 IS_WIN = os.name == "nt"
@@ -42,10 +42,10 @@ class Session(object):
         env["PYTHONUTF8"] = "1"
         kw = {}
         if IS_WIN:
-            kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            kw["creationflags"] = proc.NEW_GROUP
         else:
             kw["start_new_session"] = True
-        self.p = subprocess.Popen(
+        self.p = proc.popen(
             self._cmd(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from . import appcontrol, capabilities, checkpoints, diff, git as gitlib, hooks, jobs, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
+from . import appcontrol, capabilities, checkpoints, diff, git as gitlib, hooks, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -59,7 +59,7 @@ def _shell_cmd(cmd):
 
 def _clip_get():
     try:
-        r = subprocess.run(_shell_cmd("Get-Clipboard -Raw") if IS_WIN else ["xclip", "-selection", "clipboard", "-o"], capture_output=True, timeout=20)
+        r = proc.run(_shell_cmd("Get-Clipboard -Raw") if IS_WIN else ["xclip", "-selection", "clipboard", "-o"], capture_output=True, timeout=20)
         return (r.stdout or b"").decode("utf-8", errors="ignore").strip()
     except Exception as e:
         return "读取剪贴板失败：" + short_err(e)
@@ -68,9 +68,9 @@ def _clip_get():
 def _clip_set(text):
     try:
         if IS_WIN:
-            p = subprocess.run(_shell_cmd("$input | Set-Clipboard"), input=(text or "").encode("utf-8"), capture_output=True, timeout=20)
+            p = proc.run(_shell_cmd("$input | Set-Clipboard"), input=(text or "").encode("utf-8"), capture_output=True, timeout=20)
         else:
-            p = subprocess.run(["xclip", "-selection", "clipboard"], input=(text or "").encode("utf-8"), capture_output=True, timeout=20)
+            p = proc.run(["xclip", "-selection", "clipboard"], input=(text or "").encode("utf-8"), capture_output=True, timeout=20)
         return p.returncode == 0
     except Exception:
         return False
@@ -199,7 +199,7 @@ def sh_run(command, cwd="", timeout=90):
     cwd = cwd if cwd and os.path.isdir(cwd) else None
     t0 = time.time()
     try:
-        p = subprocess.run(_shell_cmd(command), cwd=cwd, capture_output=True, timeout=max(5, int(timeout or 90)))
+        p = proc.run(_shell_cmd(command), cwd=cwd, capture_output=True, timeout=max(5, int(timeout or 90)))
     except subprocess.TimeoutExpired:
         return {"ok": False, "text": "命令超时（%ss）：%s" % (timeout, command)}
     except Exception as e:
@@ -1083,6 +1083,10 @@ def git_install(version=""):
     return appcontrol.git_install(version)
 
 
+def env_status():
+    return appcontrol.env_status()
+
+
 def component_list(cfg=None):
     return appcontrol.component_list(cfg)
 
@@ -1183,6 +1187,7 @@ TOOLS = {
     "git_versions": {"desc": "列出 Git for Windows 最新 MinGit 版本（装到数据目录的便携版），参数 limit", "risky": False, "fn": git_versions, "args": "limit"},
     "git_list": {"desc": "检测本机 Git 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": git_list, "args": ""},
     "git_install": {"desc": "安装 Git for Windows MinGit 便携版到数据目录；version 可写 2.56.1.2，不填装最新；不需要管理员", "risky": True, "fn": git_install, "args": "version"},
+    "env_status": {"desc": "一次性汇总 Python / Node.js / Git 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
     "component_list": {"desc": "查看按需组件状态（离线语音识别、Windows 中文 OCR、本地技能示例、便携 Git）", "risky": False, "fn": component_list, "args": ""},
     "component_install": {"desc": "安装按需组件，id 为 asr / ocr / skills / git；version 仅 Git 用，可指定 2.56.1.2；asr 约 240MB，git 约 50MB，ocr 会触发 Windows 管理员确认", "risky": True, "fn": component_install, "args": "id, version"},
     "component_remove": {"desc": "删除可在应用内删除的组件，id 为 asr（语音模型）或 git（便携运行时）", "risky": True, "fn": component_remove, "args": "id"},

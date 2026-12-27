@@ -2,7 +2,7 @@ import os
 import shutil
 import subprocess
 
-from . import workspace
+from . import proc, workspace
 
 
 def _real(path):
@@ -43,7 +43,7 @@ def _run(args, cwd="", timeout=60, max_chars=16000):
     if not os.path.isdir(root):
         return {"ok": False, "text": "目录不存在：%s" % root}
     try:
-        p = subprocess.run([exe] + list(args), cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=max(5, int(timeout or 60)))
+        p = proc.run([exe] + list(args), cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=max(5, int(timeout or 60)))
     except subprocess.TimeoutExpired:
         return {"ok": False, "text": "git 超时（%ss）：git %s" % (timeout, " ".join(args))}
     except Exception as e:

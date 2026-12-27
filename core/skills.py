@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 
+from . import proc
 from .config import ROOT
 from .logs import LOG
 
@@ -330,7 +331,7 @@ def run(name, script="", args="", timeout=60, cfg=None):
     env["LIZARD_SKILL"] = it["name"]
     env["LIZARD_SKILL_DIR"] = it["dir"]
     try:
-        p = subprocess.run(cmd + extra, cwd=it["dir"], capture_output=True, timeout=timeout, env=env)
+        p = proc.run(cmd + extra, cwd=it["dir"], capture_output=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return {"ok": False, "text": "技能脚本超时（%ds）：%s" % (timeout, script)}
     except Exception as e:

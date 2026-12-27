@@ -255,7 +255,7 @@ AI 的话念出来（在线合成，失败自动回退）
 AI 也能直接操作：
 · config_get 看公开配置或单项，key/Cookie/token 自动打码；config_set 改一项并保存；config_reset 恢复默认。
 · app_action 打开设置、环境、数据目录、日志，刷新界面或弹提示。
-· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装。
+· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；env_status 一次看 Python/Node/Git 的全貌。
 · 装好后 python_run 能直接运行代码或脚本：code/file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版。
 · 改配置和装 Python 会弹确认；拒绝就说明影响，不要绕开。"""),
     ("rules", "16. 项目规则与工作目录", """设置 → 行为 → 工作目录：填一个项目根目录，它会默认在这下面干活。
