@@ -4,7 +4,7 @@ import os
 import platform
 import sys
 
-from . import pythonenv
+from . import components, nodeenv, pythonenv
 from .config import CFG_PATH, DEFAULTS, LOG_DIR, ROOT
 from .logs import LOG
 
@@ -268,6 +268,11 @@ def app_info():
         "data_dir": ROOT,
         "log_dir": LOG_DIR,
     }
+    try:
+        nodes = nodeenv.installed()
+        data["node"] = (nodes[0]["version"] + " " + nodes[0]["path"]) if nodes else "未检测到"
+    except Exception as e:
+        data["node"] = "检查失败：%s" % str(e)[:80]
     return {"ok": True, "text": json.dumps(data, ensure_ascii=False, indent=1)}
 
 
@@ -296,3 +301,37 @@ def python_list():
 def python_install(version="", cfg=None):
     res = pythonenv.install(version)
     return res
+
+
+def node_versions(limit=12):
+    rows = nodeenv.latest_versions(limit)
+    return {"ok": True, "text": "可用 Node.js LTS 版本：\n" + "\n".join("- " + v for v in rows) + "\n安装用 node_install(version=\"22\")，不填则装最新 LTS。"}
+
+
+def node_list():
+    rows = nodeenv.installed()
+    return {"ok": True, "text": nodeenv.brief(rows)}
+
+
+def node_install(version="", cfg=None):
+    return nodeenv.install(version)
+
+
+def node_run(code="", file="", args=None, cwd="", timeout=60):
+    return nodeenv.run(code, file, args, cwd, timeout)
+
+
+def component_list(cfg=None):
+    lines = []
+    for it in components.status(cfg):
+        lines.append("%s  %s  %s  %s" % (it.get("id"), it.get("name") or "", "已装" if it.get("installed") else "未装", it.get("detail") or ""))
+    return {"ok": True, "text": "组件状态：\n" + "\n".join(lines) + "\n安装用 component_install(id)，删除用 component_remove(id)。"}
+
+
+def component_install(cid, cfg=None):
+    r = components.install(cid, cfg)
+    return r if isinstance(r, dict) else {"ok": False, "text": "组件安装没有返回结果"}
+
+
+def component_remove(cid, cfg=None):
+    return components.remove(cid, cfg)

@@ -221,15 +221,15 @@ HTTP 接口：要调 API、提交 JSON 或带请求头时，直接说地址、�
 日志在最右「日志」页，也可打开 %APPDATA%\LizardAgent\logs。
 401/403：key 或 Cookie；429：请求太频繁，稍等；502/503：线路抖动，重试。
 
-二十三、环境管理（项目 Python）与软件配置
-软件本身是打包运行，不需要装 Python；这里装的是给项目、脚本和 AI 执行任务用的 Python。
+二十四、环境管理（Python / Node.js / 组件）与软件配置
+软件本身是打包运行，不需要装 Python 或 Node；这里装的是给项目、脚本、MCP 和 AI 执行任务用的外部运行时。
 设置 → 环境：
-  · 「重新检测」列出本机 Python 版本、路径和来源；「刷新可用版本」从 python.org 取当前正式版。
-  · 选 3.13、3.14 这类大版本，或直接输入 3.13.9 这种完整版本，点「安装选中版本」。
-  · 默认当前用户静默安装，不要求管理员；不改系统 PATH，装完刷新即可看到路径。
-  · 安装期间可以继续用软件，下载和安装都有进度；关掉设置页不会中止后台任务。
-AI 也能直接调：python_list 看已装版本，python_versions 看可安装版本，python_install(version="3.13") 安装。
-装好后 AI 用 python_run 运行代码或脚本：code 和 file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版本。运行任意 Python 都会弹确认。
+  · Python：「重新检测」列出本机版本、路径和来源；「刷新可用版本」从 python.org 取当前正式版；选 3.13、3.14 或完整版本 3.13.9，点「安装选中版本」。默认当前用户静默安装，不要求管理员，不改系统 PATH。
+  · Node.js：MCP 的 npx、前端项目和 JS 脚本需要它；选 LTS 版本（22 / 22.20.0 这类），点「安装选中版本」。下载官方 zip、校验 SHA256、解压到数据目录，不需要管理员；装好自动把 node 目录加到当前软件 PATH，npm/npx 直接可用。
+  · 两个安装都有进度、可取消，关掉设置页不会中止后台任务；运行体检和「诊断」会显示实际路径。
+AI 也能直接调：python_list / python_versions / python_install；node_list / node_versions / node_install；component_list / component_install / component_remove。
+装好后 AI 用 python_run 或 node_run 运行代码或脚本：code 和 file 二选一，可带 args、cwd、timeout。运行任意代码、安装运行时和组件都会弹确认。
+缺离线语音模型、Windows 中文 OCR 或示例技能时，AI 可以直接 component_install(id) 装，不必让你去页面点。
 软件配置也能交给 AI：
   · config_get 看全部公开配置或单项（密钥、Cookie、token 自动打码）。
   · config_set 改一项并保存，支持 a.b 嵌套；数字、布尔、JSON 会自动识别，改完界面重载。

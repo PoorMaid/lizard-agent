@@ -14,6 +14,7 @@ from core.logs import LOG
 from core import appcontrol, capabilities, commands, context
 from core import checkpoints as cplib
 from core import hooks as hookslib
+from core import nodeenv, pythonenv
 from core import rules as ruleslib
 from core import skills as skillslib
 from core import schedule as schedlib
@@ -61,6 +62,14 @@ class App(tk.Tk):
         tk.Tk.__init__(self)
         self.cfg = Store()
         self.cfg_issues = self.cfg.validate()
+        try:
+            nodeenv.activate()
+        except Exception:
+            pass
+        try:
+            pythonenv.activate()
+        except Exception:
+            pass
         self.voice = voicelib.bind(self.cfg)
         self.sessions = Sessions()
         theme.init_scale(self)

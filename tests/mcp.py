@@ -84,8 +84,21 @@ def test_bad_command():
     ck("mcp.bad_command", out["ok"] is False and "找不到命令" in out["text"], out)
 
 
+def test_argv():
+    if os.name != "nt":
+        ck("mcp.argv_linux", mcp._argv("sh", ["-c", "echo hi"])[0] == "sh")
+    else:
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "x.cmd")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("@echo off\n")
+        argv = mcp._argv(path, ["a"])
+        ck("mcp.argv_cmd", argv[0].lower().endswith(("cmd.exe", "cmd")) and argv[1] == "/c" and argv[2] == path, argv)
+
+
 def main():
     cfg = make_cfg()
+    test_argv()
     test_status_before(cfg)
     test_discover(cfg)
     test_call(cfg)

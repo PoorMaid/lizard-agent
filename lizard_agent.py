@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.20"
+VERSION = "1.14.21"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -66,6 +66,8 @@ def selftest(with_ui=False):
             st.update_idletasks()
             if not st.py_out.winfo_exists() or not st.py_bar.winfo_exists() or not st.py_cancel_btn.winfo_exists():
                 raise RuntimeError("环境页 Python 管理控件缺失")
+            if not st.node_out.winfo_exists() or not st.node_bar.winfo_exists() or not st.node_cancel_btn.winfo_exists():
+                raise RuntimeError("环境页 Node 管理控件缺失")
             st.destroy()
             app.open_search()
             app.update_idletasks()

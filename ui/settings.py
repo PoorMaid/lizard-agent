@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import providers, pythonenv
+from core import nodeenv, providers, pythonenv
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -284,11 +284,169 @@ class Settings(tk.Toplevel):
         self.py_bar.grid(row=4, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
         self.py_detail = theme.label(p, "", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
         self.py_detail.grid(row=5, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
+        theme.label(p, "Node.js 运行时（给 MCP 的 npx、前端项目和 JS 脚本用；便携版，不要求管理员）", "small", fg=theme.SUB, wraplength=theme.px(760), justify="left").grid(row=6, column=0, sticky="w", padx=theme.px(10), pady=(theme.px(6), theme.px(4)))
+        self.node_out = theme.text_widget(p, height=4, mono=True)
+        self.node_out.grid(row=7, column=0, sticky="nsew", padx=theme.px(10))
+        nrow = theme.frame(p)
+        nrow.grid(row=8, column=0, sticky="we", padx=theme.px(10), pady=theme.px(6))
+        theme.button(nrow, "重新检测", self.refresh_node, small=True).pack(side="left")
+        theme.button(nrow, "打开运行时目录", self.open_node_dir, small=True).pack(side="left", padx=theme.px(6))
+        self.node_state = theme.label(nrow, "准备就绪", "tiny", fg=theme.DIM)
+        self.node_state.pack(side="left", padx=theme.px(10))
+        npick = theme.frame(p)
+        npick.grid(row=9, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(6)))
+        theme.label(npick, "版本", "small", fg=theme.SUB).pack(side="left")
+        self.node_ver = ttk.Combobox(npick, width=14, values=list(nodeenv.FALLBACK))
+        self.node_ver.set(nodeenv.FALLBACK[0])
+        self.node_ver.pack(side="left", padx=theme.px(6))
+        theme.button(npick, "安装选中版本", self.install_node, kind="primary", small=True).pack(side="left")
+        self.node_cancel_btn = theme.button(npick, "取消安装", self.cancel_node, small=True)
+        self.node_cancel_btn.pack(side="left", padx=theme.px(6))
+        self.node_cancel_btn.configure(state="disabled")
+        theme.button(npick, "刷新可用版本", self.refresh_node, small=True).pack(side="left", padx=theme.px(6))
+        self.node_bar = ttk.Progressbar(p, mode="determinate", maximum=100)
+        self.node_bar.grid(row=10, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.node_detail = theme.label(p, "", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
+        self.node_detail.grid(row=11, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
         self.py_cancel = threading.Event()
         self.py_busy = False
+        self.node_cancel = threading.Event()
+        self.node_busy = False
         self.refresh_python()
+        self.refresh_node()
+
+    def refresh_node(self):
+        if getattr(self, "node_busy", False):
+            return
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        try:
+            self.node_out.configure(state="normal")
+            self.node_out.delete("1.0", "end")
+            self.node_out.insert("1.0", "检测中…")
+            self.node_out.configure(state="disabled")
+        except Exception:
+            pass
+        self.node_progress("detect", 0, "正在检测本机 Node.js 和可用 LTS 版本")
+
+        def work():
+            rows = nodeenv.installed()
+            versions = nodeenv.latest_versions(16)
+            self.ui(lambda: self.show_node(rows, versions))
+
+        self.app.tasks.spawn("node_env", lambda cancel: work(), exclusive=True)
+
+    def show_node(self, rows, versions):
+        try:
+            self.node_out.configure(state="normal")
+            self.node_out.delete("1.0", "end")
+            self.node_out.insert("1.0", nodeenv.brief(rows))
+            self.node_out.configure(state="disabled")
+        except Exception:
+            pass
+        try:
+            old = self.node_ver.get().strip()
+            vals = versions or list(nodeenv.FALLBACK)
+            self.node_ver.configure(values=vals)
+            if old not in vals:
+                self.node_ver.set(vals[0] if vals else nodeenv.FALLBACK[0])
+        except Exception:
+            pass
+        self.node_progress("detect", 100, "已检测到 %d 个 Node.js，共 %d 个 LTS 版本" % (len(rows), len(versions)))
+
+    def node_progress(self, stage, pct, text):
+        try:
+            self.node_bar["value"] = max(0, min(100, int(pct or 0)))
+            self.node_state.configure(text=str(text or stage)[:90], fg=theme.ACCENT if stage in ("download", "install", "done") else theme.DIM)
+        except Exception:
+            pass
+
+    def install_node(self):
+        version = (self.node_ver.get() or "").strip()
+        if not version:
+            messagebox.showinfo("选择版本", "先选一个 Node.js LTS 版本；也可以直接输入 22 或 22.20.0。", parent=self)
+            return
+        if self.node_busy:
+            self.app.toast("已经有 Node 安装任务在跑")
+            return
+        if not messagebox.askyesno("安装 Node.js", "将下载 Node.js %s 便携版到数据目录，不需要管理员，也不会改系统 PATH。安装期间可以继续用软件，完成后 MCP 的 npx 可直接用。继续？" % version, parent=self):
+            return
+        self.node_busy = True
+        self.node_cancel.clear()
+        try:
+            self.node_cancel_btn.configure(state="normal")
+        except Exception:
+            pass
+        self.node_progress("download", 0, "准备下载 Node.js %s" % version)
+        self.node_detail.configure(text="正在下载 Node.js 压缩包；下载完成后解压到数据目录。可以点「取消安装」中止。")
+
+        def work(cancel):
+            def progress(stage, pct, text):
+                self.ui(lambda: self.node_progress(stage, pct, text))
+            res = {"ok": False, "text": "安装任务异常结束"}
+            try:
+                res = nodeenv.install(version, on_progress=progress, cancel=self.node_cancel)
+            except Exception as e:
+                res = {"ok": False, "text": "安装任务失败：%s" % e}
+            finally:
+                self.ui(lambda: self.node_done(res))
+
+        task = self.app.tasks.spawn("node_install", lambda cancel: work(cancel), exclusive=True)
+        if task is None:
+            self.node_busy = False
+            self.node_cancel_btn.configure(state="disabled")
+            self.app.toast("已有 Node 安装任务在跑")
+
+    def cancel_node(self):
+        if not self.node_busy:
+            return
+        self.node_cancel.set()
+        self.node_progress("cancel", 0, "正在取消安装任务")
+        self.node_detail.configure(text="已发出取消请求；下载会在当前分块结束后停下。")
+
+    def node_done(self, res):
+        self.node_busy = False
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        try:
+            self.node_cancel_btn.configure(state="disabled")
+        except Exception:
+            pass
+        text = (res or {}).get("text") or "安装结束"
+        self.node_detail.configure(text=text)
+        if (res or {}).get("ok"):
+            self.node_progress("done", 100, text)
+            self.app.toast(text[:120])
+        elif "已取消" in text:
+            self.node_progress("cancelled", 0, "已取消安装")
+        else:
+            self.node_progress("done", 100, text)
+            messagebox.showerror("Node.js 安装", text, parent=self)
+        self.refresh_node()
+
+    def open_node_dir(self):
+        base = nodeenv.RUNTIME
+        try:
+            if os.path.isdir(base):
+                if os.name == "nt":
+                    os.startfile(base)
+                else:
+                    import subprocess
+                    subprocess.Popen(["xdg-open", base], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                messagebox.showinfo("运行时目录", "还没有便携 Node 运行时：%s" % base, parent=self)
+        except Exception as e:
+            messagebox.showinfo("运行时目录", "%s\n%s" % (base, e), parent=self)
 
     def refresh_python(self):
+        if getattr(self, "py_busy", False):
+            return
         try:
             if not self.winfo_exists():
                 return
@@ -382,6 +540,11 @@ class Settings(tk.Toplevel):
 
     def python_done(self, res):
         self.py_busy = False
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
         try:
             self.py_cancel_btn.configure(state="disabled")
         except Exception:

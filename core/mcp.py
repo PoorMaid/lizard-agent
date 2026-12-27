@@ -1,6 +1,7 @@
 import json
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -14,6 +15,16 @@ ERR_KEEP = 4000
 
 class MCPError(Exception):
     pass
+
+
+def _argv(cmd, args):
+    if os.name != "nt":
+        return [cmd] + list(args)
+    path = shutil.which(cmd) or cmd
+    low = str(path).lower()
+    if low.endswith((".cmd", ".bat")):
+        return [os.environ.get("COMSPEC") or "cmd.exe", "/c", path] + list(args)
+    return [path] + list(args)
 
 
 class Server(object):
@@ -105,7 +116,7 @@ class Server(object):
         cmd = str(self.spec.get("command") or "").strip()
         if not cmd:
             raise MCPError("服务 %s 没写 command" % (self.name or "?"))
-        argv = [cmd] + [str(a) for a in (self.spec.get("args") or [])]
+        argv = _argv(cmd, [str(a) for a in (self.spec.get("args") or [])])
         env = os.environ.copy()
         for k, v in (self.spec.get("env") or {}).items():
             env[str(k)] = str(v)

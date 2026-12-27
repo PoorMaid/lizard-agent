@@ -134,6 +134,20 @@ def installed():
     return rows
 
 
+def activate():
+    rows = installed()
+    if not rows:
+        return ""
+    bin_dir = os.path.dirname(rows[0].get("path") or "")
+    if not bin_dir or not os.path.isdir(bin_dir):
+        return ""
+    parts = [p for p in str(os.environ.get("PATH") or "").split(os.pathsep) if p]
+    key = os.path.normcase(bin_dir)
+    if key not in [os.path.normcase(p) for p in parts]:
+        os.environ["PATH"] = bin_dir + os.pathsep + (os.environ.get("PATH") or "")
+    return bin_dir
+
+
 def latest_versions(limit=12):
     limit = max(1, min(40, int(limit or 12)))
     try:
@@ -290,6 +304,7 @@ def install(version="", on_progress=None, cancel=None):
         if not ok:
             return {"ok": False, "text": log}
         _report(on_progress, "done", 100, "安装完成，正在查找路径")
+        activate()
         rows = installed()
         hit = None
         for it in rows:
@@ -320,6 +335,7 @@ def find_installed(version="", rows=None):
 
 
 def run(code="", file="", args=None, version="", cwd="", timeout=60):
+    activate()
     if version and not valid_version(version):
         return {"ok": False, "text": "版本要写成 3.13 或 3.13.9"}
     rows = installed()

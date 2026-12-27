@@ -402,7 +402,14 @@ MCP 资源
 图片
 · 输入栏「＋ 图片」或 Ctrl+V 粘贴截图；附件带文件名、路径、尺寸和 OCR 文字。
 · 图里的字没认全时，可以让 AI 用 image_read(path) 再读一遍。"""),
-    ("auto", "24. 技能、规则与钩子", """这三样是把「经验」和「纪律」交给软件记住，不用每次重复交代。
+    ("node", "24. Node.js 运行时", """MCP 里的 npx 服务、前端项目和部分 JS 脚本需要 Node.js；干净 Windows 电脑常常没有。
+· 设置 → 环境 → Node.js：选 LTS 版本（如 22 / 22.20.0），点「安装选中版本」；下载的是便携 zip，解压到数据目录，不需要管理员，不动系统 PATH。
+· 装好后会自动把 Node 目录加到当前软件的 PATH，MCP 的 npx、npm 和 sh_run 里的 node 直接可用；已经在系统装过 Node 的电脑不会重复装。
+· 想让 AI 自己处理：说「检查 Node，没有就装 22」，它会走 node_list / node_versions / node_install；跑 JS 用 node_run，不用手写 node.exe 路径。
+· 运行体检和「诊断」会显示 Node 是否可用；卸载直接删数据目录下的 runtime/node 对应版本目录即可。
+
+"""),
+    ("auto", "25. 技能、规则与钩子", """这三样是把「经验」和「纪律」交给软件记住，不用每次重复交代。
 
 本地技能（右栏「技能」页 / /skill）
 · 目录：%APPDATA%\\LizardAgent\\skills，一个文件夹一个技能，核心是 SKILL.md。

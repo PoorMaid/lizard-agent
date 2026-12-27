@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, git as gitlib, mcp, plugins, providers, pythonenv, screen, skills, tools, voice
+from . import asr, git as gitlib, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 
@@ -98,6 +98,14 @@ def run(cfg):
             rows.append(_row("项目 Python", "warn", "未检测到（软件自身不需要 Python）", "设置 → 环境 可一键安装"))
     except Exception as e:
         rows.append(_row("项目 Python", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
+    try:
+        nodes = nodeenv.installed()
+        if nodes:
+            rows.append(_row("Node.js", "ok", "已装 %d 个：%s" % (len(nodes), "、".join(x["version"] for x in nodes[:4])), "MCP 的 npx 可直接用"))
+        else:
+            rows.append(_row("Node.js", "warn", "未检测到（MCP 的 npx 需要它）", "设置 → 环境 可一键安装便携版，不用管理员"))
+    except Exception as e:
+        rows.append(_row("Node.js", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
     if not shutil.which("git"):
         rows.append(_row("Git", "warn", "未安装或不在 PATH", "装 Git for Windows 后重启软件，Git 工具才能用"))
     else:
