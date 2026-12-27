@@ -361,7 +361,8 @@ def run(code="", file="", args=None, cwd="", timeout=60):
     rows = installed()
     if not rows:
         return {"ok": False, "text": "没有可用的 Node 运行时。先在设置 → 环境一键安装 Node，或用 node_install 安装。"}
-    item = rows[0]
+    ours = [r for r in rows if r.get("source") == "便携运行时"]
+    item = ours[0] if ours else rows[0]
     code = str(code or "")
     file = str(file or "").strip()
     if bool(code) == bool(file):
