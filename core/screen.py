@@ -1,6 +1,9 @@
 import asyncio
+import base64
 import importlib
 import os
+import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -76,6 +79,84 @@ def ocr_status(force=False):
     except Exception as e:
         _OCR_STATE["note"] = "OCR 绑定不可用：%s: %s" % (type(e).__name__, str(e)[:240])
     return dict(_OCR_STATE)
+
+
+def _ps_text(raw):
+    if not raw:
+        return ""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16").strip()
+        except Exception:
+            pass
+    elif b"\x00" in raw[:400]:
+        try:
+            return raw.decode("utf-16le").strip()
+        except Exception:
+            pass
+    for enc in ("utf-8", "mbcs", "gb18030"):
+        try:
+            return raw.decode(enc).strip()
+        except Exception:
+            continue
+    return raw.decode("utf-8", "replace").strip()
+
+
+def ocr_capability_name(lang="zh-CN"):
+    if os.name != "nt":
+        return ""
+    lang = re.sub(r"[^A-Za-z0-9-]", "", lang or "zh-CN")
+    cmd = "(Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*%s*' } | Select-Object -First 1 -ExpandProperty Name)" % lang
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=90)
+        lines = [x.strip() for x in _ps_text(r.stdout).splitlines() if x.strip()]
+        for line in reversed(lines):
+            if line.startswith("Language.OCR"):
+                return line
+    except Exception:
+        pass
+    return "Language.OCR~~~%s~0.0.1.0" % lang
+
+
+def install_ocr_language(lang="zh-CN", progress=None, cancel=None):
+    if os.name != "nt":
+        return {"ok": False, "text": "系统 OCR 语言包只能在 Windows 上安装"}
+    if cancel is not None and cancel.is_set():
+        return {"ok": False, "cancelled": True, "text": "已取消"}
+    lang = re.sub(r"[^A-Za-z0-9-]", "", lang or "zh-CN")
+    cap = ocr_capability_name(lang)
+    if progress:
+        progress({"stage": "detect", "text": "找到语言包：%s" % cap})
+    log = os.path.join(tempfile.gettempdir(), "lizard-ocr-install.log")
+    try:
+        if os.path.exists(log):
+            os.remove(log)
+    except Exception:
+        pass
+    safe_log = log.replace("'", "''")
+    safe_cap = cap.replace("'", "''")
+    script = "$ErrorActionPreference='Stop'; try { Add-WindowsCapability -Online -Name '%s' *> '%s'; exit 0 } catch { $_ | Out-File -FilePath '%s' -Append -Encoding utf8; exit 1 }" % (safe_cap, safe_log, safe_log)
+    b64 = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    if progress:
+        progress({"stage": "install", "text": "已请求管理员权限，请在系统弹窗点“是”"})
+    cmd = "Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -WindowStyle Normal -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','%s')" % b64
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=900)
+    except Exception as e:
+        return {"ok": False, "text": "启动安装失败：%s" % (str(e)[:200]), "cap": cap}
+    raw = ""
+    try:
+        with open(log, "rb") as f:
+            raw = _ps_text(f.read())
+    except Exception:
+        pass
+    st = ocr_status(force=True)
+    if st.get("ok"):
+        return {"ok": True, "text": "OCR 语言包已安装并可用：%s" % (st.get("note") or cap), "cap": cap}
+    msg = raw[-700:] if raw else _ps_text(r.stderr)[-500:]
+    if progress:
+        progress({"stage": "check", "text": "安装结束，重新检查中"})
+    return {"ok": False, "text": "安装未完成或还未生效：%s" % (msg or "请重启后再试"), "cap": cap}
 
 
 def _ocr_file(path):

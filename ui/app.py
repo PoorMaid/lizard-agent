@@ -38,6 +38,7 @@ from .policy import PolicyPanel
 from .checkpoints import CheckpointsPanel
 from .inspector import Inspector
 from .diagnostics import DiagnosticsPanel
+from .components import ComponentsPanel
 from .search import SearchWindow
 from .plan import PlanPanel
 from .settings import Settings
@@ -117,6 +118,7 @@ class App(tk.Tk):
         right = theme.frame(head, bg=theme.PANEL)
         right.pack(side="right", padx=theme.px(14))
         theme.button(right, "网页", self.open_web_test, small=True).pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "组件", self.open_components, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "侧栏", self.toggle_inspector, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "设置", self.open_settings, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "教程", self.open_tutorial, small=True).pack(side="right", padx=(theme.px(6), 0))
@@ -176,6 +178,7 @@ class App(tk.Tk):
         self.logs = LogPanel(self.nb.body, self)
         self.mem = MemoryPanel(self.nb.body, self)
         self.diag_panel = DiagnosticsPanel(self.nb.body, self)
+        self.comp_panel = ComponentsPanel(self.nb.body, self)
         self.fleet_panel = FleetPanel(self.nb.body, self)
         self.voice_panel = VoicePanel(self.nb.body, self)
         self.nb.add(self.steps, "步骤")
@@ -191,6 +194,7 @@ class App(tk.Tk):
         self.nb.add(self.logs, "日志")
         self.nb.add(self.mem, "记忆")
         self.nb.add(self.diag_panel, "诊断")
+        self.nb.add(self.comp_panel, "组件")
         center.pack(side="left", fill="both", expand=True)
 
         self.status = theme.frame(self, bg=theme.PANEL2)
@@ -285,6 +289,12 @@ class App(tk.Tk):
             except Exception:
                 pass
         self.toast_job = self.after(ms, lambda: self.toast_lbl.configure(text=""))
+
+    def open_components(self):
+        try:
+            self.nb.select(self.comp_panel)
+        except Exception:
+            pass
 
     def open_settings(self):
         Settings(self, self)
@@ -462,7 +472,7 @@ class App(tk.Tk):
             capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
 
     def _cap_panel(self, args):
-        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem, "诊断": self.diag_panel}
+        pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem, "诊断": self.diag_panel, "组件": self.comp_panel}
         key = (args.get("page") or "").strip()
         w = pages.get(key)
         if w is None:
@@ -1499,6 +1509,12 @@ class App(tk.Tk):
             self.voice_panel.on_asr_file(payload)
         elif kind == "diag":
             self.diag_panel.show_rows(payload)
+        elif kind == "comp_status":
+            self.comp_panel.show_status(payload)
+        elif kind == "comp_progress":
+            self.comp_panel.on_progress(payload)
+        elif kind == "comp_done":
+            self.comp_panel.on_done(payload)
         elif kind == "mic_text":
             self.composer.append_voice(payload)
             try:

@@ -20,8 +20,16 @@ MIRRORS = [
 SR = 16000
 
 
+def verify_model():
+    for name, size in FILES:
+        p = os.path.join(MODEL_DIR, name)
+        if not os.path.exists(p) or os.path.getsize(p) != size:
+            return False
+    return True
+
+
 def model_ready():
-    return all(os.path.exists(os.path.join(MODEL_DIR, f)) and os.path.getsize(os.path.join(MODEL_DIR, f)) > 1000 for f, _ in FILES)
+    return verify_model()
 
 
 def model_size():
@@ -35,8 +43,20 @@ def model_size():
 
 def _download(url, dest, expect, on_progress=None, cancel=None):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    have = os.path.getsize(dest) if os.path.exists(dest) else 0
+    if os.path.exists(dest) and os.path.getsize(dest) == expect:
+        try:
+            os.remove(dest + ".part")
+        except Exception:
+            pass
+        if on_progress:
+            on_progress(expect, expect)
+        return
+    part = dest + ".part"
+    have = os.path.getsize(part) if os.path.exists(part) else 0
     if have >= expect:
+        os.replace(part, dest)
+        if on_progress:
+            on_progress(expect, expect)
         return
     headers = {"User-Agent": "Mozilla/5.0"}
     if have:
@@ -46,7 +66,11 @@ def _download(url, dest, expect, on_progress=None, cancel=None):
         mode = "ab" if have and r.status == 206 else "wb"
         if mode == "wb":
             have = 0
-        with open(dest, mode) as f:
+            try:
+                os.remove(part)
+            except Exception:
+                pass
+        with open(part, mode) as f:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise RuntimeError("已取消")
@@ -57,18 +81,33 @@ def _download(url, dest, expect, on_progress=None, cancel=None):
                 have += len(chunk)
                 if on_progress:
                     on_progress(have, expect)
+    if os.path.getsize(part) != expect:
+        raise RuntimeError("下载不完整：%s 应为 %d 字节，实际 %d" % (os.path.basename(dest), expect, os.path.getsize(part)))
+    os.replace(part, dest)
 
 
 def download_model(on_progress=None, cancel=None):
     os.makedirs(MODEL_DIR, exist_ok=True)
+    if model_ready():
+        for name, _size in FILES:
+            try:
+                os.remove(os.path.join(MODEL_DIR, name + ".part"))
+            except Exception:
+                pass
+        return {"ok": True, "dir": MODEL_DIR}
     last = None
     for base in MIRRORS:
+        if cancel is not None and cancel.is_set():
+            return {"ok": False, "cancelled": True, "err": "已取消"}
         try:
             for name, size in FILES:
                 dest = os.path.join(MODEL_DIR, name)
 
+                sent = [0]
+
                 def prog(a, b, _n=name):
-                    if on_progress:
+                    if on_progress and (a >= b or a - sent[0] >= 1048576):
+                        sent[0] = a
                         on_progress(_n, a, b)
 
                 _download(base + name, dest, size, prog, cancel)
@@ -76,6 +115,8 @@ def download_model(on_progress=None, cancel=None):
                 return {"ok": True, "dir": MODEL_DIR}
             last = "文件不完整"
         except Exception as e:
+            if cancel is not None and cancel.is_set():
+                return {"ok": False, "cancelled": True, "err": "已取消"}
             last = "%s: %s" % (type(e).__name__, e)
             LOG.warn("asr", "下载源失败 %s（%s）" % (base.split("/")[2], last))
             continue
@@ -129,6 +170,11 @@ class Recognizer(object):
             self.err = str(e)[:200]
             LOG.err("asr", "识别失败 %s" % e)
             return ""
+
+
+def unload():
+    global _SHARED
+    _SHARED = None
 
 
 def rms(pcm16):

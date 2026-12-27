@@ -55,7 +55,8 @@ class VoicePanel(tk.Frame):
         head2.pack(fill="x", padx=theme.px(10))
         theme.label(head2, "语音识别（离线 SenseVoice）", "small", fg=theme.SUB).pack(side="left")
         theme.button(head2, "音频转文字", self.transcribe_audio, small=True).pack(side="right", padx=(theme.px(6), 0))
-        theme.button(head2, "下载/修复模型", self.download_model, small=True).pack(side="right")
+        self.model_btn = theme.button(head2, "安装模型", self.download_model, small=True, kind="primary")
+        self.model_btn.pack(side="right")
         self.asr_msg = theme.label(self, "", "tiny", fg=theme.DIM)
         self.asr_msg.pack(fill="x", padx=theme.px(12), pady=(theme.px(2), 0))
         row2 = theme.frame(self, bg=theme.PANEL2)
@@ -168,10 +169,15 @@ class VoicePanel(tk.Frame):
     def refresh_state(self):
         if asr.model_ready():
             self.asr_msg.configure(text="模型就绪：%s（%.0f MB）" % (asr.MODEL_DIR, asr.model_size() / 1048576.0), fg=theme.ACCENT)
+            self.model_btn.configure(text="重新安装")
         else:
-            self.asr_msg.configure(text="模型未下载。点右边「下载/修复模型」，约 240MB，下次启动就不用再下。", fg=theme.WARN)
+            self.asr_msg.configure(text="模型未安装。点右边「安装模型」，约 240MB；不装也能正常聊天。", fg=theme.WARN)
+            self.model_btn.configure(text="安装模型")
 
     def download_model(self):
+        if self.app.tasks.alive("component:asr") or self.app.tasks.alive("component:all"):
+            self.app.toast("组件页正在安装语音模型")
+            return
         self.asr_msg.configure(text="下载中 … 0%", fg=theme.WARN)
         cancel = threading.Event()
 
