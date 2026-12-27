@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import context, engines, plan, providers, toolparse, tools, undo, workspace
+from core import context, engines, plan, providers, taskrun, toolparse, tools, undo, workspace
 from core.agent import Agent, IO
 from core.config import Store
 
@@ -69,14 +69,18 @@ def test_loop_tool():
     providers.build = lambda cfg: fake
     try:
         finals = []
+        steps = []
         io = IO()
         io.on_final = finals.append
+        io.on_step = steps.append
         a = Agent(cfg, history=[], io=io)
         a.run_turn("写个文件")
     finally:
         providers.build = providers_build
     ck("loop.tool_file", os.path.isfile(os.path.join(d, "note.txt")))
     ck("loop.final", finals and "写好了" in finals[0], finals)
+    done_steps = [x.get("title") for x in steps if x.get("kind") == "llm_done"]
+    ck("loop.llm_one", len(done_steps) == 2 and len(set(done_steps)) == 2, done_steps)
     ck("loop.tool_obs", any("工具观察 fs_write" in (m.get("content") or "") for m in fake.sent[-1]))
     ck("loop.undo_stack", bool(undo.last(1)))
     res = undo.undo()
@@ -217,6 +221,76 @@ def test_loop_ask_batch():
     ck("loop.batch_obs", any("连续答完了 2 组" in (m.get("content") or "") for m in fake.sent[-1]))
 
 
+def test_loop_ask_each_turn():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    one = {"tool": "ask_user", "args": {"title": "选范围", "questions": [{"question": "清哪边", "options": [{"label": "日志", "desc": "只删日志"}, {"label": "下载", "desc": "清理下载"}]}]}}
+    fake = FakeProvider([
+        "```json\n%s\n```" % json.dumps(one, ensure_ascii=False), "第一轮好了。",
+        "```json\n%s\n```" % json.dumps(one, ensure_ascii=False), "第二轮好了。",
+    ])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    asked = []
+    try:
+        io = IO()
+        io.ask = lambda spec: asked.append(spec.get("title")) or {"answers": {spec["questions"][0]["question"]: [spec["questions"][0]["options"][0]["label"]]}}
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("清理一下")
+        a.run_turn("再清理一下")
+    finally:
+        providers.build = providers_build
+    ck("loop.ask_each_turn", len(asked) == 2, asked)
+
+
+def test_loop_scope_guard():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    scan = {"tool": "fs_list", "args": {"path": d}}
+    ask = {"tool": "ask_user", "args": {"title": "选范围", "questions": [{"question": "清哪边", "options": [{"label": "日志", "desc": "只删日志"}, {"label": "下载", "desc": "清理下载"}]}]}}
+    fake = FakeProvider([
+        "```json\n%s\n```" % json.dumps(scan, ensure_ascii=False),
+        "```json\n%s\n```" % json.dumps(ask, ensure_ascii=False),
+        "按你选的做完了。",
+    ])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    asked = []
+    try:
+        io = IO()
+        io.ask = lambda spec: asked.append(spec.get("title")) or {"answers": {"清哪边": ["日志"]}}
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("清理一下")
+    finally:
+        providers.build = providers_build
+    ck("loop.scope_guard_ask", len(asked) == 1, asked)
+    ck("loop.scope_guard_block", any("先别动手" in (m.get("content") or "") for m in fake.sent[-1]))
+
+
+def test_loop_tool_leak():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    fake = FakeProvider([
+        "先解释一下，然后再调用。\n```lizard\n{\"tool\":\"ask_batch\",\"args\":{\"asks\":[{\"title\":\"x\",\"questions\":[{\"title\":\"a\"}]}]}}\n```",
+        "已经按正规格式处理好了。",
+    ])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    try:
+        finals = []
+        resets = []
+        io = IO()
+        io.on_final = finals.append
+        io.on_stream_reset = lambda: resets.append(1)
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("清理一下")
+    finally:
+        providers.build = providers_build
+    ck("loop.leak_final", finals and "正规格式" in finals[0], finals)
+    ck("loop.leak_raw_hidden", finals and "\"tool\"" not in finals[0] and "```lizard" not in finals[0], finals)
+    ck("loop.leak_reset", bool(resets), resets)
+
+
 def test_loop_auto_verify():
     d = tempfile.mkdtemp()
     cfg = make_cfg(d)
@@ -236,6 +310,78 @@ def test_loop_auto_verify():
     joined = "\n".join(m.get("content") or "" for m in fake.sent[-1])
     ck("loop.verify_ran", "自动校验" in joined and "VERIFY_OK" in joined, joined[-300:])
     ck("loop.verify_step", any("自动校验" in str(x.get("title")) for x in steps), [x.get("title") for x in steps])
+
+
+def test_loop_approval_pause():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    cfg.set("approve_mode", "strict")
+    undo.clear()
+    store = taskrun.Store(os.path.join(d, "tasks"))
+    task = taskrun.new(store, "pause", "等待确认", "写文件前要人工确认")
+    fake = FakeProvider(['```json\n{"tool":"fs_write","args":{"path":"x.txt","content":"1","mode":"overwrite"}}\n```', "先停在这里。"])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    try:
+        io = IO()
+        io.approve = lambda name, args: False
+        a = Agent(cfg, history=[], io=io, session_id="pause", task_store=store)
+        a.task = task
+        a.run_turn("写文件")
+    finally:
+        providers.build = providers_build
+    ck("loop.approval_pause", task.get("status") == "paused", task.get("status"))
+    ck("loop.approval_note", "等待用户确认" in (task.get("version_note") or ""), task.get("version_note"))
+
+
+def test_loop_auto_recover():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    fake = FakeProvider(['```json\n{"tool":"sys_info","args":{}}\n```', "环境看完了。"])
+    providers_build = providers.build
+    tools_run = tools.run
+    hits = {"n": 0}
+
+    def flaky(name, args, **kw):
+        if name == "sys_info" and hits["n"] == 0:
+            hits["n"] += 1
+            return {"ok": False, "text": "连接超时，请稍后重试"}
+        return tools_run(name, args, **kw)
+
+    providers.build = lambda cfg: fake
+    tools.run = flaky
+    try:
+        steps = []
+        finals = []
+        io = IO()
+        io.on_step = steps.append
+        io.on_final = finals.append
+        a = Agent(cfg, history=[], io=io)
+        a.run_turn("看看环境")
+    finally:
+        providers.build = providers_build
+        tools.run = tools_run
+    ck("loop.auto_recover_calls", hits["n"] == 1 and any("自动补偿" in str(x.get("title")) for x in steps), hits)
+    ck("loop.auto_recover_final", finals and "环境看完了" in finals[-1], finals)
+
+
+def test_loop_resume_intent():
+    d = tempfile.mkdtemp()
+    cfg = make_cfg(d)
+    store = taskrun.Store(os.path.join(d, "tasks"))
+    task = taskrun.new(store, "resume", "继续干", "把剩下的做完", steps=[{"text": "第一步", "status": "pending"}, {"text": "第二步", "status": "pending"}])
+    taskrun.pause(task, "先停")
+    fake = FakeProvider(["接着做完了。"])
+    providers_build = providers.build
+    providers.build = lambda cfg: fake
+    try:
+        a = Agent(cfg, history=[], io=IO(), session_id="resume", task_store=store)
+        a.task = task
+        a.run_turn("继续")
+    finally:
+        providers.build = providers_build
+    ck("loop.resume_status", task.get("status") == "active", task.get("status"))
+    ck("loop.resume_point", any("用户要求继续" in (x.get("title") or "") for x in task.get("recovery") or []), task.get("recovery"))
 
 
 def test_loop_multi_tool():
@@ -267,7 +413,13 @@ def main():
     test_loop_plan_save()
     test_loop_flow()
     test_loop_ask_batch()
+    test_loop_ask_each_turn()
+    test_loop_scope_guard()
+    test_loop_tool_leak()
     test_loop_auto_verify()
+    test_loop_approval_pause()
+    test_loop_auto_recover()
+    test_loop_resume_intent()
     test_loop_multi_tool()
     print("\n失败 %d 项" % len(FAILS))
     if FAILS:

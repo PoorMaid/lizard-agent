@@ -249,6 +249,9 @@ class MemoryPanel(tk.Frame):
         self.listbox.pack(side="left", fill="both", expand=True)
         self.scroll.pack(side="right", fill="y")
         self.listbox.bind("<Double-Button-1>", self.on_double)
+        self.listbox.bind("<MouseWheel>", self._on_wheel)
+        self.listbox.bind("<Button-4>", self._on_wheel)
+        self.listbox.bind("<Button-5>", self._on_wheel)
         bar = theme.frame(self)
         bar.pack(fill="x", padx=theme.px(8), pady=theme.px(8))
         theme.button(bar, "新增", self.add_memory, small=True).pack(side="left")
@@ -258,6 +261,16 @@ class MemoryPanel(tk.Frame):
         theme.button(bar, "导出", self.export, small=True).pack(side="right", padx=(0, theme.px(6)))
         self.items = []
         self.reload()
+
+    def _on_wheel(self, event):
+        if getattr(event, "num", None) == 4:
+            step = -3
+        elif getattr(event, "num", None) == 5:
+            step = 3
+        else:
+            step = -3 if getattr(event, "delta", 0) > 0 else 3
+        self.listbox.yview_scroll(step, "units")
+        return "break"
 
     def edit_core(self):
         from core.memory import MEM

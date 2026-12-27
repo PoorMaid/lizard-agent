@@ -37,8 +37,9 @@ def test_config():
     ck("config.version", int(st.get("config_version")) == 10)
     ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
+    ck("config.task_resume_default", st.get_bool("task_auto_resume") is False)
     ck("config.ext_default", isinstance(st.get("schedule"), dict) and isinstance(st.get("plugins"), dict) and isinstance(st.get("update"), dict) and (st.get("hotkey") or {}).get("key") == "ctrl+alt+l")
-    ck("config.tool_count", len(tools.TOOLS) == 62, len(tools.TOOLS))
+    ck("config.tool_count", len(tools.TOOLS) == 73, len(tools.TOOLS))
     ck("config.admin_default", isinstance(st.get("skills"), dict) and "seeded" in st.get("skills") and isinstance(st.get("hooks"), dict) and st.get("hooks", {}).get("enabled") is True and isinstance(st.get("checkpoints"), dict) and st.get("checkpoints", {}).get("enabled") is True)
 
 
@@ -150,6 +151,8 @@ def test_questions():
     b = questions.normalize_batch({"asks": [{"title": "一", "questions": [{"question": "q", "options": ["x", "y"]}]}, {"title": "二", "questions": [{"question": "q2", "options": ["z"]}]}]})
     ck("ask.batch", len(b) == 2 and b[1]["title"] == "二")
     ck("ask.batch_empty", questions.normalize_batch({"asks": []}) == [])
+    flat = questions.normalize({"title": "你想清理哪类文件？", "questions": [{"title": "删日志", "desc": "旧日志"}, {"title": "清下载", "desc": "下载目录"}]})
+    ck("ask.flat_options", [o["label"] for o in flat["questions"][0]["options"]] == ["删日志", "清下载"], flat)
 
 
 def test_recipes():
@@ -282,6 +285,9 @@ def test_agent_special():
     ck("agent.ask_invalid", a2._special("ask_user", {"title": "空"}).startswith("（失败"))
     out = a._special("plan_set", {"items": [{"text": "第一步", "status": "doing"}]})
     ck("agent.plan", seen["plan"] and "第一步" in out)
+    ck("agent.scope_hint", a._scope_hint("清理一下").startswith("【本轮前置约束】"))
+    ck("agent.scope_target", a._scope_hint("清理 C 盘下载目录") == "")
+    ck("agent.scope_delegated", a._scope_hint("清理一下，你看着办") == "")
 
 
 def test_workspace():
@@ -369,6 +375,9 @@ def test_commands():
 
 def test_toolparse():
     ck("toolparse.fence", (toolparse.parse('```json\n{"tool":"fs_list","args":{}}\n```') or {}).get("tool") == "fs_list")
+    leak = "先看一下。\n```lizard\n{\"tool\":\"ask_batch\",\"args\":{\"asks\":[{\"title\":\"x\"}]}}\n```\n再说。"
+    ck("toolparse.tool_block", toolparse.has_tool_block(leak) is True)
+    ck("toolparse.strip_block", "tool" not in toolparse.strip_tool_blocks(leak) and "先看一下" in toolparse.strip_tool_blocks(leak), toolparse.strip_tool_blocks(leak))
     cut = '{"tool":"ask_user","args":{"title":"选","questions":[{"question":"去哪","options":[{"label":"A","desc":"本地'
     obj = toolparse.salvage(cut)
     ck("toolparse.salvage", isinstance(obj, dict) and obj.get("tool") == "ask_user", obj)
@@ -425,7 +434,7 @@ def test_diagnostics():
     from core import diagnostics
     rows = diagnostics.run({})
     names = [r["name"] for r in rows]
-    ck("diag.rows", "语音识别" in names and "数据目录" in names and "内置工具" in names, names)
+    ck("diag.rows", "语音识别" in names and "数据目录" in names and "内置工具" in names and "Git" in names, names)
     ck("diag.status", all(r["status"] in ("ok", "warn", "fail") for r in rows))
     ck("diag.render", "蜥蜴AI 体检" in diagnostics.render(rows))
 

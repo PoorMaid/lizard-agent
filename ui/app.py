@@ -410,7 +410,33 @@ class App(tk.Tk):
                 history.append({"role": "assistant", "content": text})
         self.history = history[-40:]
         self.plan_panel.load_for(sid)
+        self._maybe_resume_task()
         self.toast("已载入会话")
+
+    def _maybe_resume_task(self):
+        if not self.cfg.get_bool("task_auto_resume"):
+            return
+        task = self.plan_panel.task
+        if not isinstance(task, dict) or task.get("status") not in ("active", "paused", "blocked", "review"):
+            return
+        left = [x for x in (task.get("steps") or []) if x.get("status") not in ("done", "skipped")]
+        if not left:
+            return
+        tid = task.get("id") or ""
+        self.chat.append_system("检测到未完成任务「%s」，按设置准备自动续跑；不想跑就点计划板「暂停」。" % (task.get("title") or "未命名"))
+        self.after(1200, lambda: self._resume_task_after(tid))
+
+    def _resume_task_after(self, tid):
+        if self.busy or not self.session_id:
+            return
+        task = self.plan_panel.task
+        if not isinstance(task, dict) or task.get("id") != tid:
+            return
+        if task.get("status") not in ("active", "paused", "blocked", "review"):
+            return
+        if not any(x.get("status") not in ("done", "skipped") for x in (task.get("steps") or [])):
+            return
+        self.plan_panel.resume_task()
 
     def new_session(self):
         if self.busy:
@@ -824,6 +850,7 @@ class App(tk.Tk):
         io.approve = self.approve_blocking
         io.ask = self.ask_blocking
         io.plan = lambda items: self.q.put(("plan_update", items))
+        io.task = lambda task: self.q.put(("task_update", task))
         io.act = self.cap_action
         mode = (self.cfg.get("mode") or "solo").lower()
         if mode == "fleet":
@@ -1569,6 +1596,8 @@ class App(tk.Tk):
         elif kind == "plan_update":
             self.plan_panel.update_items(payload)
             self.nb.select(self.plan_panel)
+        elif kind == "task_update":
+            self.plan_panel.load_task(payload)
         elif kind == "cap":
             name, args, evt, box = payload
             self.cap_dispatch(name, args, evt, box)
@@ -1996,6 +2025,11 @@ class App(tk.Tk):
         try:
             from core import mcp as _mcp
             _mcp.close_all()
+        except Exception:
+            pass
+        try:
+            from core import term as _term
+            _term.close_all()
         except Exception:
             pass
         self.destroy()

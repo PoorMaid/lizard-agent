@@ -17,6 +17,10 @@ def normalize(spec):
     raw = spec.get("questions")
     if not isinstance(raw, list):
         raw = [spec] if spec.get("question") or spec.get("options") else []
+    if isinstance(raw, list) and len(raw) >= 2:
+        flat = [x for x in raw if isinstance(x, dict)]
+        if len(flat) == len(raw) and all(not x.get("options") and not x.get("question") and (x.get("title") or x.get("label") or x.get("text")) for x in flat):
+            raw = [{"question": spec.get("question") or title, "options": [{"label": x.get("label") or x.get("title") or x.get("text"), "desc": x.get("desc") or x.get("description") or ""} for x in flat]}]
     qs = []
     for item in raw[:MAX_QUESTIONS]:
         if not isinstance(item, dict):

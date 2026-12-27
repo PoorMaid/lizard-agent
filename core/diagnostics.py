@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, mcp, plugins, providers, screen, skills, tools, voice
+from . import asr, git as gitlib, mcp, plugins, providers, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 
@@ -90,6 +90,17 @@ def run(cfg):
         rows.append(_row("内置工具", "ok", "已注册 %d 个" % len(tools.TOOLS)))
     except Exception as e:
         rows.append(_row("内置工具", "fail", str(e)[:180]))
+    if not shutil.which("git"):
+        rows.append(_row("Git", "warn", "未安装或不在 PATH", "装 Git for Windows 后重启软件，Git 工具才能用"))
+    else:
+        try:
+            gs = gitlib.status()
+            if gs.get("ok"):
+                rows.append(_row("Git", "ok", "%s · 改动 %d 个" % (gs.get("root") or "-", len(gs.get("changes") or []))))
+            else:
+                rows.append(_row("Git", "warn", "已安装，当前目录不是 Git 仓库", "在计划板打开 Git 状态可看；需要仓库目录才能用 Git 工具"))
+        except Exception as e:
+            rows.append(_row("Git", "warn", str(e)[:180]))
     try:
         ps = plugins.stats(cfg)
         status = "ok" if ps.get("bad", 0) == 0 else "warn"

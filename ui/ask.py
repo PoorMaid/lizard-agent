@@ -1,4 +1,5 @@
 import tkinter as tk
+from tkinter import messagebox
 
 from . import theme
 
@@ -19,8 +20,12 @@ class Option(tk.Frame):
         self.name.pack(anchor="w")
         if desc:
             theme.label(box, desc, "tiny", fg=theme.SUB, bg=theme.CARD, wraplength=theme.px(430), justify="left").pack(anchor="w")
-        for w in (self, self.marker, box, self.name):
-            w.bind("<Button-1>", self.click)
+        self._bind_tree(self)
+
+    def _bind_tree(self, w):
+        w.bind("<Button-1>", self.click)
+        for child in w.winfo_children():
+            self._bind_tree(child)
 
     def click(self, _e=None):
         if self.multi:
@@ -32,12 +37,15 @@ class Option(tk.Frame):
     def set_picked(self, on):
         self.picked = on
         self.marker.configure(text="●" if on else "○", fg=theme.ACCENT if on else theme.SUB)
-        self.configure(bg="#20313d" if on else theme.CARD)
-        for w in self.winfo_children():
+        color = "#20313d" if on else theme.CARD
+        def paint(w):
             try:
-                w.configure(bg="#20313d" if on else theme.CARD)
+                w.configure(bg=color)
             except Exception:
                 pass
+            for child in w.winfo_children():
+                paint(child)
+        paint(self)
 
 
 class AskDialog(tk.Toplevel):
@@ -92,6 +100,8 @@ class AskDialog(tk.Toplevel):
         foot = theme.frame(self, bg=theme.PANEL)
         foot.pack(fill="x", padx=theme.px(16), pady=(0, theme.px(14)))
         theme.button(foot, "跳过（让它按默认继续）", lambda: self.done(True), small=True).pack(side="left")
+        self.picked_lbl = theme.label(foot, "还没选", "tiny", fg=theme.DIM, bg=theme.PANEL, wraplength=theme.px(260), justify="left")
+        self.picked_lbl.pack(side="left", padx=theme.px(10))
         theme.button(foot, "就按这个做", lambda: self.done(False), kind="primary").pack(side="right")
         self.bind("<Escape>", lambda e: self.done(True))
         self.protocol("WM_DELETE_WINDOW", lambda: self.done(True))
@@ -103,18 +113,39 @@ class AskDialog(tk.Toplevel):
             for row in group:
                 row.set_picked(row.label == label)
             self.answers[qid] = label
+            self.note()
             return
         if on and group and group[0].multi:
             cur = self.answers.get(qid) or []
             if label not in cur:
                 cur.append(label)
             self.answers[qid] = cur
+            self.note()
             return
         if group and group[0].multi:
             cur = [x for x in (self.answers.get(qid) or []) if x != label]
             self.answers[qid] = cur
+            self.note()
+
+    def note(self):
+        parts = []
+        for value in self.answers.values():
+            if isinstance(value, list):
+                parts.extend([str(x) for x in value])
+            elif value:
+                parts.append(str(value))
+        text = "；".join(parts)
+        if len(text) > 46:
+            text = text[:46] + "…"
+        try:
+            self.picked_lbl.configure(text=("已选：" + text) if text else "还没选", fg=theme.ACCENT if text else theme.DIM)
+        except Exception:
+            pass
 
     def done(self, skipped):
+        if not skipped and not self.answers:
+            messagebox.showinfo("还没选", "先点一个选项，或点左下角「跳过」让它按默认继续。", parent=self)
+            return
         try:
             self.grab_release()
         except Exception:

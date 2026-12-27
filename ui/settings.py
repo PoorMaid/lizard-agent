@@ -216,6 +216,7 @@ class Settings(tk.Toplevel):
         self.shell_v = check(p, "允许执行命令", 11, self.cfg.get("allow_shell"))
         self.write_v = check(p, "允许写文件", 12, self.cfg.get("allow_write"))
         self.failover_v = check(p, "主线挂了自动换到备用线路继续", 13, self.cfg.get("auto_failover"))
+        self.resume_v = check(p, "切回会话时自动续跑未完成任务（默认关，避免意外动手）", 15, self.cfg.get("task_auto_resume"))
         theme.label(p, "工作目录（AI 默认在这下面干活，AGENTS.md 会自动带上）", "small", fg=theme.SUB).grid(row=14, column=0, sticky="w", pady=theme.px(4))
         dirrow = theme.frame(p)
         dirrow.grid(row=14, column=1, sticky="we", pady=theme.px(4))
@@ -233,7 +234,9 @@ class Settings(tk.Toplevel):
         ver = self.cfg.get("verify") or {}
         self.verify_e = field(p, "校验命令（多条用 ; 分隔，AI 改完代码可自动跑）", 18, "; ".join(ver.get("commands") or []), width=46)
         self.verify_auto = check(p, "改完文件自动跑上面的校验命令", 19, ver.get("auto"))
-        theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=20, column=0, columnspan=2, sticky="w", pady=theme.px(6))
+        self.verify_detect = check(p, "没有配置命令时自动识别项目并选择测试/检查命令", 20, ver.get("detect", True))
+        self.verify_rounds = field(p, "自动校验最多连续失败轮数（到上限停止，避免死循环）", 21, ver.get("max_rounds", 3), width=8)
+        theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=22, column=0, columnspan=2, sticky="w", pady=theme.px(6))
 
     def build_data(self):
         p = self.tab_data
@@ -361,12 +364,18 @@ class Settings(tk.Toplevel):
             c.set("context_budget", self.ctx_e.get().strip() or c.get("context_budget"))
         if hasattr(self, "failover_v"):
             c.set("auto_failover", bool(self.failover_v.get()))
+        if hasattr(self, "resume_v"):
+            c.set("task_auto_resume", bool(self.resume_v.get()))
         c.set("allow_shell", bool(self.shell_v.get()))
         c.set("allow_write", bool(self.write_v.get()))
         if hasattr(self, "verify_e"):
             raw = self.verify_e.get().strip()
             cmds = [x.strip() for x in raw.split(";") if x.strip()] if raw else []
-            c.set("verify", {"commands": cmds, "auto": bool(self.verify_auto.get())})
+            try:
+                rounds = max(1, min(10, int(self.verify_rounds.get().strip() or 3)))
+            except Exception:
+                rounds = 3
+            c.set("verify", {"commands": cmds, "auto": bool(self.verify_auto.get()), "detect": bool(self.verify_detect.get()), "max_rounds": rounds})
 
     def save(self):
         self.collect()

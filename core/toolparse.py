@@ -2,6 +2,7 @@ import json
 import re
 
 FENCE_RE = re.compile(r"```(?:lizard|json|tool)?\s*(\{(?:.|\n)*?\})\s*```", re.I)
+BLOCK_RE = re.compile(r"```(?:lizard|json|tool)?\s*(.*?)```", re.S | re.I)
 RAW_RE = re.compile(r"\{\s*\"tool\"\s*:(?:.|\n)*?\}\s*$", re.I)
 
 
@@ -71,6 +72,32 @@ def _candidate(text):
 
 def signature(name, args):
     return str(name) + "|" + json.dumps(args or {}, ensure_ascii=False, sort_keys=True)[:400]
+
+
+def has_tool_block(text):
+    body = str(text or "")
+    if not body:
+        return False
+    for m in BLOCK_RE.finditer(body):
+        block = m.group(1) or ""
+        if "\"tool\"" in block or re.search(r"```(?:lizard|tool)\b", m.group(0), re.I):
+            return True
+    return bool(re.search(r"\{\s*\"tool\"\s*:", body))
+
+
+def strip_tool_blocks(text):
+    body = str(text or "")
+    if not body:
+        return ""
+    def keep(m):
+        block = m.group(1) or ""
+        if "\"tool\"" in block or re.search(r"```(?:lizard|tool)\b", m.group(0), re.I):
+            return ""
+        return m.group(0)
+    body = BLOCK_RE.sub(keep, body)
+    body = re.sub(r"```(?:lizard|tool)\b[\s\S]*$", "", body, flags=re.I)
+    body = re.sub(r"\n?\s*\{\s*\"tool\"\s*:[\s\S]*$", "", body, flags=re.I)
+    return body.strip()
 
 
 def parse(text):

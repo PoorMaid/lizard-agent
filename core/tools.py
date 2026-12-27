@@ -9,7 +9,7 @@ import time
 
 import requests
 
-from . import capabilities, checkpoints, diff, hooks, jobs, rules, screen, skills, undo, workspace
+from . import capabilities, checkpoints, diff, git as gitlib, hooks, jobs, rules, screen, skills, term, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -251,23 +251,25 @@ def log_tail(n=120):
 
 
 def project_check(command="", timeout=300, cfg=None):
-    cfg = cfg if cfg is not None else None
+    from . import project as _project
+    from . import verify as _verify
     conf = (cfg.get("verify") or {}) if cfg is not None else {}
+    root = workspace.workdir() or _project.workdir(cfg or {}) or os.getcwd()
+    given = str(command or "").strip()
     listed = [str(x).strip() for x in (conf.get("commands") or []) if str(x).strip()]
-    cmds = [str(command).strip()] if str(command or "").strip() else listed
-    if not cmds:
-        return {"ok": False, "text": "还没配校验命令。可在 设置 → 行为 → 校验命令 里写（例如 pytest -q; ruff check .），也可以直接传 command 参数跑一条。"}
-    rows = []
-    all_ok = True
-    for c in cmds[:5]:
-        out = sh_run(c, timeout=timeout)
-        ok = bool(out.get("ok"))
-        all_ok = all_ok and ok
-        body = (out.get("text") or "").strip()
-        body = body.replace("--- stdout ---", "stdout：").replace("--- stderr ---", "stderr：")
-        rows.append("%s %s\n%s" % ("✓" if ok else "✗", c, body[:3500]))
-    head = "校验 %d 条：%s" % (len(rows), "全通过" if all_ok else "有失败，按下面输出改到全绿")
-    return {"ok": all_ok, "text": head + "\n\n" + "\n\n".join(rows)}
+    if given:
+        cmds = [{"cmd": given, "kind": "custom", "source": "参数"}]
+    elif listed:
+        cmds = [{"cmd": x, "kind": "configured", "source": "设置"} for x in listed]
+    elif conf.get("detect", True):
+        plan = _verify.detect(root)
+        if not plan.get("commands"):
+            return {"ok": False, "skipped": True, "text": "【跳过】" + (plan.get("text") or "没有识别到可运行的校验命令。"), "detected": plan}
+        cmds = plan["commands"]
+    else:
+        return {"ok": False, "skipped": True, "text": "【跳过】还没配校验命令，且自动识别已关闭。可在 设置 → 行为 → 校验命令 里写（例如 pytest -q），也可以直接传 command 参数跑一条。"}
+    res = _verify.run(root, cmds, timeout=timeout)
+    return {"ok": bool(res.get("ok")), "text": res.get("text") or "", "failures": res.get("failures") or [], "commands": res.get("commands") or []}
 
 
 def mcp_resources(server="", cfg=None):
@@ -847,8 +849,19 @@ TOOLS = {
     "fs_tree": {"desc": "一次看完整目录树（比逐个 fs_list 省步骤），参数 path, depth=2, max_items", "risky": False, "fn": fs_tree, "args": "path, depth, max_items"},
     "fs_exists": {"desc": "查一个路径在不在、是文件还是目录，参数 path", "risky": False, "fn": fs_exists, "args": "path"},
     "fs_mkdir": {"desc": "新建目录（含多级），参数 path", "risky": False, "fn": fs_mkdir, "args": "path"},
+    "git_status": {"desc": "看 Git 仓库当前分支、已暂存/未暂存/未跟踪改动，参数 path（可选仓库目录）", "risky": False, "fn": gitlib.status, "args": "path"},
+    "git_diff": {"desc": "看 Git 差异，参数 path（可选文件/目录）, staged(看暂存区), stat(只看统计), max_chars", "risky": False, "fn": gitlib.diff, "args": "path, staged, stat, max_chars"},
+    "git_log": {"desc": "看最近提交，参数 limit=10, path（可选仓库目录）", "risky": False, "fn": gitlib.log, "args": "limit, path"},
+    "git_show": {"desc": "看某次提交的内容与统计，参数 rev=HEAD, path（可选文件）", "risky": False, "fn": gitlib.show, "args": "rev, path, max_chars"},
+    "git_branch": {"desc": "列出本地分支和跟踪状态，参数 path（可选仓库目录）", "risky": False, "fn": gitlib.branch, "args": "path"},
+    "git_add": {"desc": "把文件加入暂存区，参数 path（默认整个仓库）", "risky": True, "fn": gitlib.add, "args": "path"},
+    "git_commit": {"desc": "提交暂存区改动（会写 Git 历史），参数 message, add_path（可选，先 add 这个路径再提交）", "risky": True, "fn": gitlib.commit, "args": "message, add_path"},
     "doc_read": {"desc": "读 Word(.docx) 或 PDF 的正文，参数 path, max_chars", "risky": False, "fn": doc_read, "args": "path, max_chars"},
-    "sh_run": {"desc": "执行系统命令，参数 command, cwd, timeout", "risky": True, "fn": sh_run, "args": "command, cwd, timeout"},
+    "sh_run": {"desc": "执行一次系统命令，参数 command, cwd, timeout", "risky": True, "fn": sh_run, "args": "command, cwd, timeout"},
+    "term_start": {"desc": "开一个持久终端（Windows PowerShell / Linux bash），目录和环境保持，适合连续执行、看实时输出、先 cd 再继续；参数 id, cwd", "risky": True, "fn": term.start, "args": "id, cwd"},
+    "term_send": {"desc": "向持久终端发一条命令并带回一段输出；每次发送都会弹确认；参数 command, id, wait", "risky": True, "fn": term.send, "args": "command, id, wait"},
+    "term_read": {"desc": "读持久终端自上次之后的新输出，参数 id, wait, max_chars", "risky": False, "fn": term.read, "args": "id, wait, max_chars"},
+    "term_stop": {"desc": "关闭持久终端，参数 id", "risky": False, "fn": term.stop, "args": "id"},
     "clip_get": {"desc": "读剪贴板", "risky": False, "fn": lambda: {"ok": True, "text": _clip_get()}, "args": ""},
     "clip_set": {"desc": "写剪贴板，参数 text", "risky": False, "fn": lambda text="": {"ok": _clip_set(text), "text": "已写入剪贴板"}, "args": "text"},
     "screen_read": {"desc": "截屏并 OCR 读屏上文字，参数 mode(text|image), region([x,y,w,h])", "risky": False, "fn": screen_read, "args": "mode, region"},
@@ -863,17 +876,17 @@ TOOLS = {
     "voice_gen": {"desc": "生成语音音频文件 mp3，参数 text, voice, rate, name", "risky": False, "fn": voice_gen, "args": "text, voice, rate, name"},
     "img_gen": {"desc": "按文字描述生成图片并保存，参数 prompt, width, height, name", "risky": False, "fn": img_gen, "args": "prompt, width, height, name"},
     "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
-    "ask_user": {"desc": "弹出选择题问用户（自己写标题和选项文字），参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
-    "ask_batch": {"desc": "一次发多张选择题，弹窗一个个依次弹（用户答完第一张自动弹第二张），参数 asks[{title, questions[...]}]，最多 4 组", "risky": False, "fn": None, "special": True, "args": "asks"},
+    "ask_user": {"desc": "需要用户做选择时主动弹窗，不要先长篇解释或把选项写正文；清理/删除/覆盖/范围不明/两种做法差别大且用户没选时，必须先调用。参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
+    "ask_batch": {"desc": "一次发多张选择题，弹窗一个个依次弹（用户答完第一张自动弹第二张），参数 asks[{title, questions[...]}]，最多 4 组；asks 每一项是一组问题，不是选项", "risky": False, "fn": None, "special": True, "args": "asks"},
     "mcp_resources": {"desc": "列出某台 MCP 服务暴露的资源（文档、数据），先看它再读", "risky": False, "fn": mcp_resources, "args": "server"},
     "mcp_read_resource": {"desc": "按 uri 读 MCP 服务的一个资源，返回内容", "risky": False, "fn": mcp_read_resource, "args": "uri, server"},
-    "project_check": {"desc": "跑项目校验命令（测试/静态检查，设置里配好的那几条，或临时传 command），返回结果好让你改到全绿", "risky": False, "fn": project_check, "args": "command, timeout"},
+    "project_check": {"desc": "跑项目校验（测试/静态检查）。设置里有命令就优先用，没有就自动识别 Python/Node/Go/Rust/Java/.NET 并选命令；会解析失败文件和行号，按结果改到全绿", "risky": False, "fn": project_check, "args": "command, timeout"},
     "core_memory": {"desc": "固定记忆：每轮都会带进上下文的短记忆，放长期稳定的事实。action=get/set/append/clear，text 是要写的内容", "risky": False, "fn": core_memory, "args": "action, text"},
     "repo_map": {"desc": "给整个代码库画一张结构地图（文件+类/函数签名，按引用关系排序），大仓库先看它再决定读哪个文件", "risky": False, "fn": repo_map, "args": "path, budget, focus"},
     "mcp_servers": {"desc": "看已配置的 MCP 外接服务状态（在线/未启动/掉线、工具数）", "risky": False, "fn": mcp_servers, "args": ""},
     "mcp_tools": {"desc": "连上并列出某台 MCP 服务提供的工具与参数", "risky": False, "fn": mcp_tools, "args": "server, restart"},
     "flow_run": {"desc": "把多个工具动作连成一张流程图一次跑完：可并行、可加依赖、可按成败走不同分支，参数 title, nodes[{id, tool, args, deps, next, when}]", "risky": False, "fn": None, "special": True, "args": "title, nodes"},
-    "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items"},
+    "plan_set": {"desc": "写/更新任务清单，参数 items[{text, status: pending|doing|done|blocked}]，可选 acceptance[验收标准：{text, required, status: pending|passed|failed, detail}]，整份覆盖", "risky": False, "fn": None, "special": True, "args": "items, acceptance"},
     "second_opinion": {"desc": "问另一个 AI 引擎要第二意见，参数 question, engine(可选)", "risky": False, "fn": second_opinion, "args": "question, engine"},
     "delegate": {"desc": "派一个只读子代理去独立查资料/读文件（不占主对话上下文），参数 task, engine(可选)", "risky": False, "fn": delegate, "args": "task, engine"},
     "schedule_add": {"desc": "加一个定时任务：到点自动在后台跑一轮对话，参数 title, when(如 每天 09:30 / 每30分钟 / 工作日 09:30 / 每周一 09:30 / 2026-12-27 10:00), prompt, mode(solo|fleet)", "risky": False, "fn": schedule_add, "args": "title, when, prompt, mode"},
@@ -982,7 +995,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "没有这个工具：%s" % name}
     if meta.get("special"):
         return {"ok": False, "text": "%s 需要界面配合，不能在工具层直接执行" % name}
-    if name == "sh_run" and not allow_shell:
+    if name in ("sh_run", "term_start", "term_send") and not allow_shell:
         return {"ok": False, "text": "设置里关掉了命令执行"}
     if name == "fs_write" and not allow_write:
         return {"ok": False, "text": "设置里关掉了文件写入"}
@@ -1002,7 +1015,7 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         params = {}
     try:
         note = ("（已忽略多余参数：%s）\n" % ",".join(dropped)) if dropped else ""
-        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
+        if name in ("fs_list", "fs_read", "fs_write", "fs_edit", "fs_search", "fs_mkdir", "fs_tree", "fs_exists", "doc_read", "sh_run", "term_start", "term_send", "term_read", "term_stop", "web_get", "app_open", "log_tail", "memory_add", "memory_search", "clip_set", "screen_read", "voice_say", "voice_gen", "asr_file", "img_gen", "image_read", "second_opinion", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle", "delegate", "core_memory", "repo_map", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check"):
             out = fn(**kwargs)
             if note and isinstance(out, dict) and out.get("text"):
                 out = dict(out)

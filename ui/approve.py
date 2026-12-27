@@ -1,16 +1,20 @@
 import json
 import tkinter as tk
 
-from core import diff as diffmod
+from core import diff as diffmod, git as gitlib
 
 from . import theme
 
 RISK_TEXT = {
     "sh_run": "要在这台电脑上执行命令",
+    "term_start": "要打开一个持久终端",
+    "term_send": "要在这台电脑的持久终端里执行命令",
     "fs_write": "要写入或覆盖文件",
     "fs_edit": "要修改这个文件的指定片段",
     "fs_mkdir": "要新建目录",
     "app_open": "要打开外部程序或网址",
+    "git_add": "要把改动加入 Git 暂存区",
+    "git_commit": "要提交 Git 版本（会写进历史）",
 }
 
 
@@ -78,6 +82,25 @@ class ApproveDialog(tk.Toplevel):
                 return head + "\n".join(shown) + tail
             if name == "sh_run":
                 return "命令：\n%s\n\n目录：%s" % (args.get("command"), args.get("cwd") or "（默认）")
+            if name == "term_start":
+                return "要打开持久终端：%s\n\n目录：%s\n\n终端会一直保留目录和环境，适合连续命令；关闭窗口会自动结束。" % (args.get("id") or "main", args.get("cwd") or "（工作目录）")
+            if name == "term_send":
+                return "终端：%s\n\n要发送的命令：\n%s\n\n每次发送都会单独确认。" % (args.get("id") or "main", args.get("command") or "")
+            if name == "git_add":
+                target = args.get("path") or "."
+                st = gitlib.status()
+                return "要暂存：%s\n\n当前仓库状态：\n%s" % (target, st.get("text") or "（没有结果）")
+            if name == "git_commit":
+                msg = str(args.get("message") or "")
+                add = str(args.get("add_path") or "")
+                head = "提交说明：%s\n" % (msg or "（空）")
+                if add:
+                    head += "提交前先暂存：%s\n" % add
+                    d = gitlib.diff(path=add, max_chars=8000)
+                else:
+                    head += "提交范围：暂存区\n"
+                    d = gitlib.diff(staged=True, max_chars=8000)
+                return head + "\n差异预览：\n" + (d.get("text") or "（没有差异）")
         except Exception as e:
             return "预览失败：%s\n\n%s" % (e, json.dumps(args, ensure_ascii=False, indent=2)[:2000])
         return json.dumps(args, ensure_ascii=False, indent=2)
