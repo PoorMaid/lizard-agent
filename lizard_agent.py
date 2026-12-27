@@ -68,6 +68,8 @@ def selftest(with_ui=False):
                 raise RuntimeError("环境页 Python 管理控件缺失")
             if not st.node_out.winfo_exists() or not st.node_bar.winfo_exists() or not st.node_cancel_btn.winfo_exists():
                 raise RuntimeError("环境页 Node 管理控件缺失")
+            if not st.git_line.winfo_exists():
+                raise RuntimeError("环境页 Git 状态控件缺失")
             st.destroy()
             app.open_search()
             app.update_idletasks()
