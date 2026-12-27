@@ -221,18 +221,19 @@ HTTP 接口：要调 API、提交 JSON 或带请求头时，直接说地址、�
 日志在最右「日志」页，也可打开 %APPDATA%\LizardAgent\logs。
 401/403：key 或 Cookie；429：请求太频繁，稍等；502/503：线路抖动，重试。
 
-二十四、环境管理（Python / Node.js / Git / 组件）与软件配置
+二十四、环境管理（Python / Node.js / Git / Go / 组件）与软件配置
 软件本身是打包运行，不需要装 Python 或 Node；这里装的是给项目、脚本、MCP 和 AI 执行任务用的外部运行时。
 设置 → 环境：
-  · 一键补齐缺失：按当前检测结果，只安装缺的 Python / Node.js / Git，已就绪的不动；安装顺序为 Python → Node.js → Git，可点「停止补齐」，需要联网。
+  · 一键补齐缺失：按当前检测结果，只安装缺的 Python / Node.js / Git / Go，已就绪的不动；安装顺序为 Python → Node.js → Git → Go，可点「停止补齐」，需要联网。
   · Python：「重新检测」列出本机版本、路径和来源；「刷新可用版本」从 python.org 取当前正式版；选 3.13、3.14 或完整版本 3.13.9，点「安装选中版本」。默认当前用户静默安装，不要求管理员，不改系统 PATH。
   · Node.js：MCP 的 npx、前端项目和 JS 脚本需要它；选 LTS 版本（22 / 22.20.0 这类），点「安装选中版本」。下载官方 zip、校验 SHA256、解压到数据目录，不需要管理员；装好自动把 node 目录加到当前软件 PATH，npm/npx 直接可用。
   · Git：右栏「组件」找到「Git 运行时（MinGit）」，点「安装」；约 50MB，便携解压到数据目录，不需要管理员，不覆盖系统 Git。优先取 Git for Windows 最新正式版，ARM64 没有专用包时自动用 64 位包兼容。
+  · Go：设置 → 环境会显示 Go 状态；点「一键补齐缺失」或让 AI 用 go_install，下载官方 Windows zip、校验 SHA256、便携解压到数据目录，不需要管理员；装好自动设置 GOROOT 并加入当前软件 PATH，go.mod 项目可直接 go mod download / go test / go run。
   · 三个安装都有进度、可取消，关掉设置页不会中止后台任务；运行体检和「诊断」会显示实际路径与来源。
-AI 也能直接调：env_status 先看 Python / Node / Git 全貌；用户说“把缺的运行时一次装齐”时直接 env_bootstrap，它会只装缺失项；python_list / python_versions / python_install；node_list / node_versions / node_install；git_list / git_versions / git_install；component_list / component_install / component_remove。
+AI 也能直接调：env_status 先看 Python / Node / Git / Go 全貌；用户说“把缺的运行时一次装齐”时直接 env_bootstrap，它会只装缺失项；python_list / python_versions / python_install；node_list / node_versions / node_install；git_list / git_versions / git_install；go_list / go_versions / go_install；component_list / component_install / component_remove。
 项目依赖：先说清项目目录，AI 用 deps_scan 看 requirements.txt、package.json、go.mod、Cargo.toml、.sln/.csproj、pom.xml、build.gradle、Gemfile、composer.json 会执行哪些命令；确认后用 deps_install 逐条安装。它不会猜不存在的包管理器，缺 Python/Node/Go/Rust/.NET/Java 时会先提示缺哪个运行时；安装脚本可能执行项目自带命令，默认需要确认。
 装好后 AI 用 python_run 或 node_run 运行代码或脚本：code 和 file 二选一，可带 args、cwd、timeout。运行任意代码、安装运行时和组件都会弹确认。
-Python / Node.js / Git 下载优先官方源，官方源失败会自动切华为云、阿里云或 npmmirror 镜像；Node 包仍按官方 SHA256 校验。缺离线语音模型、Windows 中文 OCR、示例技能或 Git 时，AI 可以直接 component_install(id) 装，不必让你去页面点；Git 也可以用 git_versions 看版本、git_install(version="2.56.1.2") 指定版本装，装好后 Git 工具、sh_run 里的 git、AI 的提交/差异操作直接可用。
+Python / Node.js / Git / Go 下载优先官方源，官方源失败会自动切华为云、阿里云、npmmirror 或 golang.google.cn 镜像；Node 和 Go 包仍按官方 SHA256 校验。缺离线语音模型、Windows 中文 OCR、示例技能或 Git 时，AI 可以直接 component_install(id) 装，不必让你去页面点；Git 也可以用 git_versions 看版本、git_install(version="2.56.1.2") 指定版本装，装好后 Git 工具、sh_run 里的 git、AI 的提交/差异操作直接可用。
 软件配置也能交给 AI：
   · config_get 看全部公开配置或单项（密钥、Cookie、token 自动打码）。
   · config_set 改一项并保存，支持 a.b 嵌套；数字、布尔、JSON 会自动识别，改完界面重载。

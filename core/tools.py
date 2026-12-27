@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from . import appcontrol, capabilities, checkpoints, deps, diff, git as gitlib, hooks, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
+from . import appcontrol, capabilities, checkpoints, deps, diff, git as gitlib, goenv, hooks, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -1083,6 +1083,18 @@ def git_install(version=""):
     return appcontrol.git_install(version)
 
 
+def go_versions(limit=12):
+    return appcontrol.go_versions(limit)
+
+
+def go_list():
+    return appcontrol.go_list()
+
+
+def go_install(version="", cfg=None):
+    return goenv.install(version)
+
+
 def env_status():
     return appcontrol.env_status()
 
@@ -1199,8 +1211,11 @@ TOOLS = {
     "git_versions": {"desc": "列出 Git for Windows 最新 MinGit 版本（装到数据目录的便携版），参数 limit", "risky": False, "fn": git_versions, "args": "limit"},
     "git_list": {"desc": "检测本机 Git 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": git_list, "args": ""},
     "git_install": {"desc": "安装 Git for Windows MinGit 便携版到数据目录；version 可写 2.56.1.2，不填装最新；不需要管理员", "risky": True, "fn": git_install, "args": "version"},
-    "env_status": {"desc": "一次性汇总 Python / Node.js / Git 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
-    "env_bootstrap": {"desc": "一键补齐缺失的 Python / Node.js / Git 运行时（只装缺的，已就绪的不动）；需要联网，Python/Node/Git 都走官方源与国内镜像回退", "risky": True, "fn": env_bootstrap, "args": ""},
+    "go_versions": {"desc": "列出 Go 官方当前可安装的 Windows 版本（按本机架构选 zip），参数 limit", "risky": False, "fn": go_versions, "args": "limit"},
+    "go_list": {"desc": "检测本机 Go 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": go_list, "args": ""},
+    "go_install": {"desc": "安装 Go 便携运行时到数据目录，不需要管理员；version 可写 1.27 或 1.27.5，不填装最新", "risky": True, "fn": go_install, "args": "version"},
+    "env_status": {"desc": "一次性汇总 Python / Node.js / Git / Go 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
+    "env_bootstrap": {"desc": "一键补齐缺失的 Python / Node.js / Git / Go 运行时（只装缺的，已就绪的不动）；需要联网，安装包都走官方源与国内镜像回退", "risky": True, "fn": env_bootstrap, "args": ""},
     "deps_scan": {"desc": "扫描项目依赖文件（requirements.txt、package.json、go.mod、Cargo.toml、.sln、pom.xml、build.gradle、Gemfile、composer.json）并列出将执行的安装命令，不安装", "risky": False, "fn": deps_scan, "args": "path"},
     "deps_install": {"desc": "按 deps_scan 的计划安装项目依赖，逐条执行固定命令并汇总输出；缺失运行时会提示先装运行时；高风险，执行前确认", "risky": True, "fn": deps_install, "args": "path, timeout"},
     "component_list": {"desc": "查看按需组件状态（离线语音识别、Windows 中文 OCR、本地技能示例、便携 Git）", "risky": False, "fn": component_list, "args": ""},

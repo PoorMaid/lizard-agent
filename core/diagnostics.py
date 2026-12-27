@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, git as gitlib, gitenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
+from . import asr, git as gitlib, gitenv, goenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 
@@ -125,6 +125,14 @@ def run(cfg):
                 rows.append(_row("Git", "ok", "已安装 %s · 当前目录不是 Git 仓库" % (it.get("version") or "?"), "需要仓库目录才能用 Git 工具"))
         except Exception as e:
             rows.append(_row("Git", "warn", str(e)[:180]))
+    try:
+        gos = goenv.installed()
+        if gos:
+            rows.append(_row("Go", "ok", "%s · %s" % (gos[0].get("version") or "?", gos[0].get("source") or "-"), "go.mod 项目的 go 命令可直接用"))
+        else:
+            rows.append(_row("Go", "warn", "未检测到；Go 项目需要它", "设置 → 环境 一键补齐，或 go_install()"))
+    except Exception as e:
+        rows.append(_row("Go", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
     try:
         ps = plugins.stats(cfg)
         status = "ok" if ps.get("bad", 0) == 0 else "warn"

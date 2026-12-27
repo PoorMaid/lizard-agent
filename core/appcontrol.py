@@ -4,7 +4,7 @@ import os
 import platform
 import sys
 
-from . import components, gitenv, nodeenv, pythonenv
+from . import components, gitenv, goenv, nodeenv, pythonenv
 from .config import CFG_PATH, DEFAULTS, LOG_DIR, ROOT
 from .logs import LOG
 
@@ -342,11 +342,28 @@ def git_install(version="", cfg=None):
     return gitenv.install(version)
 
 
+def go_versions(limit=12):
+    rows = goenv.latest_versions(limit)
+    if not rows:
+        return {"ok": False, "text": "没有取到 Go 版本列表；检查网络，或直接用 go_install(\"1.27.5\") 指定版本。"}
+    return {"ok": True, "text": "可用 Go Windows 版本：\n" + "\n".join("- " + v for v in rows) + "\n安装用 go_install(version=\"1.27.5\")，不填则装最新版。"}
+
+
+def go_list():
+    rows = goenv.installed()
+    return {"ok": True, "text": goenv.brief(rows)}
+
+
+def go_install(version="", cfg=None):
+    return goenv.install(version)
+
+
 def env_status():
     groups = (
         ("Python", pythonenv.installed(), 'python_install(version="3.13")'),
         ("Node.js", nodeenv.installed(), 'node_install(version="22")'),
         ("Git", gitenv.installed(), 'git_install(version="2.56.1.2")'),
+        ("Go", goenv.installed(), 'go_install(version="1.27.5")'),
     )
     lines = ["运行环境："]
     missing = []
@@ -360,7 +377,7 @@ def env_status():
     if missing:
         lines.append("缺少：" + "；".join(missing) + "。安装后会加入当前软件 PATH。")
     else:
-        lines.append("三种外部运行时都已就绪；软件本身仍可独立运行。")
+        lines.append("四种外部运行时都已就绪；软件本身仍可独立运行。")
     return {"ok": True, "text": "\n".join(lines)}
 
 
@@ -369,6 +386,7 @@ def env_bootstrap(on_progress=None, cancel=None):
         ("Python", "3.13", pythonenv.installed, pythonenv.install),
         ("Node.js", "22", nodeenv.installed, nodeenv.install),
         ("Git", "", gitenv.installed, gitenv.install),
+        ("Go", "", goenv.installed, goenv.install),
     )
     targets = []
     skipped = []

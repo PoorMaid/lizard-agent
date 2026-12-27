@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import appcontrol, gitenv, nodeenv, providers, pythonenv
+from core import appcontrol, gitenv, goenv, nodeenv, providers, pythonenv
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -262,7 +262,7 @@ class Settings(tk.Toplevel):
         head = theme.frame(p)
         head.grid(row=0, column=0, sticky="we", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
         head.columnconfigure(0, weight=1)
-        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python；默认用户级静默安装，不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
+        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python / Node.js / Git / Go；Python 默认用户级静默安装，Node / Git / Go 为便携版，都不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
         self.boot_btn = theme.button(head, "一键补齐缺失", self.bootstrap_env, kind="primary", small=True)
         self.boot_btn.grid(row=0, column=1, sticky="e", padx=(theme.px(8), 0))
         self.boot_cancel_btn = theme.button(head, "停止补齐", self.cancel_bootstrap, small=True)
@@ -318,6 +318,8 @@ class Settings(tk.Toplevel):
         self.node_detail.grid(row=11, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
         self.git_line = theme.label(p, "Git：检查中…", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
         self.git_line.grid(row=12, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.go_line = theme.label(p, "Go：检查中…", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
+        self.go_line.grid(row=13, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
         self.py_cancel = threading.Event()
         self.py_busy = False
         self.node_cancel = threading.Event()
@@ -327,6 +329,7 @@ class Settings(tk.Toplevel):
         self.refresh_python()
         self.refresh_node()
         self.refresh_git()
+        self.refresh_go()
 
     def bootstrap_env(self):
         if self.boot_busy:
@@ -335,14 +338,14 @@ class Settings(tk.Toplevel):
         if self.py_busy or self.node_busy:
             self.app.toast("先等当前 Python / Node 安装结束")
             return
-        if not messagebox.askyesno("补齐运行环境", "会依次安装当前缺失的 Python、Node.js、Git：只装缺的，已就绪的不动。需要联网，下载和安装可能要几分钟。继续？", parent=self):
+        if not messagebox.askyesno("补齐运行环境", "会依次安装当前缺失的 Python、Node.js、Git、Go：只装缺的，已就绪的不动。需要联网，下载和安装可能要几分钟。继续？", parent=self):
             return
         self.boot_busy = True
         self.boot_cancel.clear()
         self.boot_btn.configure(state="disabled")
         self.boot_cancel_btn.configure(state="normal")
         self.py_bar["value"] = 0
-        self.py_detail.configure(text="一键补齐中：先检测 Python / Node.js / Git，再按缺失顺序安装。")
+        self.py_detail.configure(text="一键补齐中：先检测 Python / Node.js / Git / Go，再按缺失顺序安装。")
 
         def work(cancel):
             def progress(stage, pct, text):
@@ -398,6 +401,7 @@ class Settings(tk.Toplevel):
         self.refresh_python()
         self.refresh_node()
         self.refresh_git()
+        self.refresh_go()
 
     def refresh_git(self):
         try:
@@ -424,6 +428,34 @@ class Settings(tk.Toplevel):
             self.git_line.configure(text="Git：未安装；右栏「组件」可一键安装便携 MinGit，不需要管理员", fg=theme.WARN)
         else:
             self.git_line.configure(text="Git：未检测到；当前系统请用系统包管理器安装", fg=theme.DIM)
+
+    def refresh_go(self):
+        if getattr(self, "go_busy", False):
+            return
+        try:
+            self.go_line.configure(text="Go：检查中…", fg=theme.DIM)
+        except Exception:
+            return
+        def work(cancel):
+            try:
+                rows = goenv.installed()
+                self.app.q.put(("settings_go", {"win": self, "rows": rows}))
+            except Exception as e:
+                self.app.q.put(("settings_go", {"win": self, "err": str(e)[:160]}))
+        self.app.tasks.spawn("settings_go:%d" % id(self), work, exclusive=True)
+
+    def show_go(self, rows=None, err=""):
+        if err:
+            self.go_line.configure(text="Go：检查失败 %s" % err, fg=theme.ERR)
+            return
+        rows = rows or []
+        if rows:
+            text = "Go：%d 个 · %s · %s；可用 go_install 或顶部一键补齐" % (len(rows), rows[0].get("version"), rows[0].get("source"))
+            self.go_line.configure(text=text, fg=theme.ACCENT)
+        elif os.name == "nt":
+            self.go_line.configure(text="Go：未安装；顶部「一键补齐缺失」会补 Go，AI 也可用 go_install()", fg=theme.WARN)
+        else:
+            self.go_line.configure(text="Go：未检测到；当前系统请用系统包管理器安装", fg=theme.DIM)
 
     def refresh_node(self):
         if getattr(self, "node_busy", False):

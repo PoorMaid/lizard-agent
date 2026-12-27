@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "proc", "deps")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -38,6 +38,13 @@ jobs:
             Write-Error ("回归失败：" + ($failed -join "、"))
             exit 1
           }
+
+      - name: go runtime smoke
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -c "import sys; from core import goenv; r=goenv.install('1.27.5'); print(r); sys.exit(0 if r.get('ok') else 1)"
+          if (Test-Path runtime/go) { Remove-Item -Recurse -Force runtime/go }
 
       - name: build
         run: |
@@ -68,20 +75,15 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.32
+            蜥蜴AI Agent · Windows 单文件版 v1.14.33
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 组件中心新增「Git 运行时（MinGit）」：一键安装便携 Git，不需要管理员、不覆盖系统 Git，约 50MB，ARM64 无专用包时自动用 64 位包
-            - Git 装好后自动前置到当前软件 PATH，Git 状态/差异/提交/历史与 sh_run 里的 git 直接可用；AI 也能用 component_install("git") 自己装
-            - 环境页与诊断新增 Git 版本、路径、来源；缺 Git 时明确指到组件中心，不再只让人手动装 Git for Windows
-            - Git 安装下载官方最新 MinGit、校验 zip、防路径穿越、解压后实测 git --version；真实 Windows runner 已验证成功
-            - 新增 git_list / git_versions / git_install，AI 可查已装版本、可装版本并指定版本安装；组件安装也支持 version 参数
-            - Python / Node.js / Git 安装官方源失败自动切换国内镜像；Node 仍按官方 SHA256 校验
-            - 新增 env_bootstrap：一次只补齐缺失的 Python / Node.js / Git，设置页「一键补齐缺失」带进度和停止；Python / Node.js 安装互斥锁避免并发写坏运行时
-            - 下载层收口到 netfile：Python / Node.js / Git 共用超时、进度、取消、完整性校验与响应关闭，修掉非 200 响应未关闭的连接泄漏
-            - 诊断页 Git 检测改用 gitenv，便携 Git 已装但不在 PATH 时也能正确识别
-            - 新增 deps_scan / deps_install：识别常见项目依赖文件，按固定包管理器命令安装并汇总输出；缺少运行时先提示，不猜包管理器
-            - 内置工具 99 个；Windows 构建先跑 25 套回归，再跑 exe 自检（含运行环境总览与一键补齐控件）
-            - 双击运行，无安装；命令执行与写文件默认逐次确认
+            - 新增 Go 便携运行时：go_versions / go_list / go_install，下载官方 Windows zip、校验 SHA256、便携解压到数据目录，不需要管理员
+            - Go 装好后自动设置 GOROOT 并把 bin 前置到当前软件 PATH；go.mod 项目的 go mod download、go test、go run 可直接用
+            - env_status / env_bootstrap 扩到 Python / Node.js / Git / Go 四项，设置页环境区新增 Go 状态；只补缺失项，已就绪的不动
+            - Go 下载优先 go.dev，失败切 golang.google.cn / 阿里云；安装包校验官方 SHA256，解压后实测 go version
+            - 项目依赖 deps_scan / deps_install 保持固定包管理器命令与逐条汇总，Go 项目检测到 go.mod 会直接使用已装 Go
+            - 内置工具 102 个；Windows 构建先跑 26 套回归，再跑 exe 自检与冒烟启动
+            - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认

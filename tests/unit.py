@@ -39,7 +39,7 @@ def test_config():
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
     ck("config.task_resume_default", st.get_bool("task_auto_resume") is False)
     ck("config.ext_default", isinstance(st.get("schedule"), dict) and isinstance(st.get("plugins"), dict) and isinstance(st.get("update"), dict) and (st.get("hotkey") or {}).get("key") == "ctrl+alt+l")
-    ck("config.tool_count", len(tools.TOOLS) == 99, len(tools.TOOLS))
+    ck("config.tool_count", len(tools.TOOLS) == 102, len(tools.TOOLS))
     ck("config.admin_default", isinstance(st.get("skills"), dict) and "seeded" in st.get("skills") and isinstance(st.get("hooks"), dict) and st.get("hooks", {}).get("enabled") is True and isinstance(st.get("checkpoints"), dict) and st.get("checkpoints", {}).get("enabled") is True)
 
 

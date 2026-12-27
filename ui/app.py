@@ -14,7 +14,7 @@ from core.logs import LOG
 from core import appcontrol, capabilities, commands, context
 from core import checkpoints as cplib
 from core import hooks as hookslib
-from core import gitenv, nodeenv, pythonenv
+from core import gitenv, goenv, nodeenv, pythonenv
 from core import rules as ruleslib
 from core import skills as skillslib
 from core import schedule as schedlib
@@ -72,6 +72,10 @@ class App(tk.Tk):
             pass
         try:
             gitenv.activate()
+        except Exception:
+            pass
+        try:
+            goenv.activate()
         except Exception:
             pass
         self.voice = voicelib.bind(self.cfg)
@@ -1703,6 +1707,13 @@ class App(tk.Tk):
             try:
                 if win is not None and win.winfo_exists():
                     win.show_git(payload.get("rows"), payload.get("err") or "")
+            except Exception:
+                pass
+        elif kind == "settings_go":
+            win = payload.get("win")
+            try:
+                if win is not None and win.winfo_exists():
+                    win.show_go(payload.get("rows"), payload.get("err") or "")
             except Exception:
                 pass
         elif kind == "mic_text":

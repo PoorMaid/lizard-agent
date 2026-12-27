@@ -248,7 +248,7 @@ AI 的话念出来（在线合成，失败自动回退）
 它改文件走 fs_edit（精确替换那几行），确认框里直接把 + / - 的差异画出来，看清再点允许。"""),
     ("env", "15. 环境管理与软件配置", """软件是打包运行的，本机没有 Python 也能直接用。
 设置 → 环境 装的是给你项目、脚本和 AI 任务用的 Python：
-· 顶部「一键补齐缺失」会按检测结果只装缺的 Python / Node.js / Git，已就绪的不动；可点「停止补齐」。
+· 顶部「一键补齐缺失」会按检测结果只装缺的 Python / Node.js / Git / Go，已就绪的不动；可点「停止补齐」。
 · 「重新检测」列出已装版本、路径和来源；「刷新可用版本」从 python.org 取正式版。
 · 选 3.13 / 3.14 或直接输入 3.13.9，点「安装选中版本」；默认用户级静默安装，不要求管理员；官方源下载失败会自动切华为云 / 阿里云镜像。
 · 安装期间可以继续用软件，有下载/安装进度；装完点重新检测就能看到路径。
@@ -256,7 +256,7 @@ AI 的话念出来（在线合成，失败自动回退）
 AI 也能直接操作：
 · config_get 看公开配置或单项，key/Cookie/token 自动打码；config_set 改一项并保存；config_reset 恢复默认。
 · app_action 打开设置、环境、数据目录、日志，刷新界面或弹提示。
-· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；env_status 一次看 Python/Node/Git 的全貌；要一次装齐缺的就用 env_bootstrap。
+· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；node_list / node_versions / node_install 管 Node；git_list / git_versions / git_install 管 Git；go_list / go_versions / go_install 管 Go；env_status 一次看四项全貌，要一次装齐缺的就用 env_bootstrap。
 · 装好后 python_run 能直接运行代码或脚本：code/file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版。
 · 项目依赖：deps_scan 先看 requirements.txt / package.json / go.mod / Cargo.toml / pom.xml / build.gradle / Gemfile / composer.json 会执行什么，deps_install 逐条装；缺运行时先装运行时，不猜包管理器。
 · 改配置和装 Python 会弹确认；拒绝就说明影响，不要绕开。"""),
