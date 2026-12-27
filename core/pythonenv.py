@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import requests
@@ -19,6 +20,7 @@ VERSION_RE = re.compile(r"^3\.\d+(?:\.\d+)?$")
 FULL_RE = re.compile(r"^3\.\d+\.\d+$")
 FALLBACK = ("3.14.11", "3.13.18", "3.12.16", "3.11.18", "3.10.22", "3.9.25")
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LOCK = threading.Lock()
 SKIP_NAMES = ("lizardagent.exe", "lizardai-agent.exe", "pythonw.exe")
 
 
@@ -293,6 +295,15 @@ def _run_installer(path, on_progress=None, cancel=None, timeout=900):
 
 
 def install(version="", on_progress=None, cancel=None):
+    if not LOCK.acquire(False):
+        return {"ok": False, "text": "已有 Python 安装任务在跑，等它结束后再试"}
+    try:
+        return _install(version, on_progress, cancel)
+    finally:
+        LOCK.release()
+
+
+def _install(version="", on_progress=None, cancel=None):
     if not IS_WIN:
         return {"ok": False, "text": "一键安装 Python 只在 Windows 上使用；当前系统请用系统包管理器。"}
     v, err = resolve(version)

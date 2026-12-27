@@ -41,6 +41,11 @@ def main():
         ck("node.run_code", res.get("ok") and "42" in res.get("text", ""), res)
     if os.name != "nt":
         ck("node.install_windows_only", not nodeenv.install("22.20.0").get("ok"))
+    nodeenv.LOCK.acquire()
+    try:
+        ck("node.install_lock", not nodeenv.install("22.20.0").get("ok"))
+    finally:
+        nodeenv.LOCK.release()
     import shutil
     import tempfile
     import zipfile

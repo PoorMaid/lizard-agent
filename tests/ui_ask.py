@@ -34,6 +34,11 @@ def main():
     if len(rows) != 2:
         print("选项数量错误")
         return 1
+    rows[0].desc.event_generate("<Button-1>", x=2, y=2)
+    root.update()
+    if dialog.answers.get(spec["questions"][0]["id"]) != "甲":
+        print("点击说明文字没有写入答案：%r" % dialog.answers)
+        return 1
     rows[1].click()
     root.update()
     if dialog.answers.get(spec["questions"][0]["id"]) != "乙":
@@ -42,6 +47,13 @@ def main():
     if rows[1].marker.cget("text") != "●":
         print("选中标记没有更新")
         return 1
+    dialog.event_generate("<Key>", keysym="1")
+    root.update()
+    if dialog.answers.get(spec["questions"][0]["id"]) != "甲":
+        print("数字键没有写入答案：%r" % dialog.answers)
+        return 1
+    rows[1].click()
+    root.update()
     dialog.done(False)
     root.update()
     if result.get("answers", {}).get(spec["questions"][0]["id"]) != "乙" or result.get("skipped"):

@@ -18,8 +18,10 @@ class Option(tk.Frame):
         box.pack(side="left", fill="x", expand=True, pady=theme.px(6))
         self.name = theme.label(box, label, "body", bg=theme.CARD)
         self.name.pack(anchor="w")
+        self.desc = None
         if desc:
-            theme.label(box, desc, "tiny", fg=theme.SUB, bg=theme.CARD, wraplength=theme.px(430), justify="left").pack(anchor="w")
+            self.desc = theme.label(box, desc, "tiny", fg=theme.SUB, bg=theme.CARD, wraplength=theme.px(430), justify="left")
+            self.desc.pack(anchor="w")
         self._bind_tree(self)
 
     def _bind_tree(self, w):
@@ -130,11 +132,12 @@ class AskDialog(tk.Toplevel):
         foot = theme.frame(self, bg=theme.PANEL)
         foot.pack(fill="x", padx=theme.px(16), pady=(0, theme.px(14)))
         theme.button(foot, "跳过（让它按默认继续）", lambda: self.done(True), small=True).pack(side="left")
-        self.picked_lbl = theme.label(foot, "还没选", "tiny", fg=theme.DIM, bg=theme.PANEL, wraplength=theme.px(260), justify="left")
+        self.picked_lbl = theme.label(foot, "还没选（可点整行，也可按数字 1-9）", "tiny", fg=theme.DIM, bg=theme.PANEL, wraplength=theme.px(260), justify="left")
         self.picked_lbl.pack(side="left", padx=theme.px(10))
         theme.button(foot, "就按这个做", lambda: self.done(False), kind="primary").pack(side="right")
         self.bind("<Escape>", lambda e: self.done(True))
         self.bind("<Return>", lambda e: self.done(False))
+        self.bind("<Key>", self._hotkey)
         self.protocol("WM_DELETE_WINDOW", lambda: self.done(True))
         self.grab_set()
         self.after(30, fit)
@@ -148,6 +151,20 @@ class AskDialog(tk.Toplevel):
             pass
         for child in widget.winfo_children():
             self._bind_scroll(child)
+
+    def _hotkey(self, event):
+        ch = str(getattr(event, "char", "") or "")
+        if not ch.isdigit():
+            return ""
+        idx = int(ch) - 1
+        qs = self.spec.get("questions") or []
+        if idx < 0 or not qs:
+            return ""
+        group = self.options.get(qs[0].get("id")) or []
+        if idx < len(group):
+            group[idx].click()
+            return "break"
+        return ""
 
     def pick(self, qid, label, on):
         group = self.options.get(qid) or []

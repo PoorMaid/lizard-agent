@@ -7,6 +7,7 @@ import hashlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -22,6 +23,7 @@ FALLBACK = ("22.20.0", "20.19.0", "24.0.0")
 RUNTIME = os.path.join(ROOT, "runtime", "node")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LOCK = threading.Lock()
 
 
 def clean_version(value):
@@ -290,6 +292,15 @@ def _safe_extract(zf, dest):
 
 
 def install(version="", on_progress=None, cancel=None):
+    if not LOCK.acquire(False):
+        return {"ok": False, "text": "已有 Node 安装任务在跑，等它结束后再试"}
+    try:
+        return _install(version, on_progress, cancel)
+    finally:
+        LOCK.release()
+
+
+def _install(version="", on_progress=None, cancel=None):
     if not IS_WIN:
         return {"ok": False, "text": "一键安装 Node 运行时只在 Windows 上使用；当前系统请用系统包管理器。"}
     v, err = resolve(version)

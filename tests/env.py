@@ -30,6 +30,11 @@ def main():
     ck("python.installed_scan", isinstance(pythonenv.installed(), list))
     if os.name != "nt":
         ck("python.install_windows_only", pythonenv.install("3.13")["ok"] is False)
+    pythonenv.LOCK.acquire()
+    try:
+        ck("python.install_lock", pythonenv.install("3.13")["ok"] is False)
+    finally:
+        pythonenv.LOCK.release()
     ck("python.always_ask", "python_install" in policy.ALWAYS_ASK and "config_set" in policy.ALWAYS_ASK and "python_run" in policy.ALWAYS_ASK)
     if pythonenv.installed():
         code = pythonenv.run(code="print('lizard-py-ok')")
