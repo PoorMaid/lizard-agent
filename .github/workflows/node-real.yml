@@ -14,4 +14,4 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          python -c "import sys; sys.path.insert(0,'.'); from core import nodeenv; print('before', nodeenv.installed()); r=nodeenv.install('22.20.0'); print('install', r); print('after', nodeenv.installed()); import shutil; print('npx', shutil.which('npx')); print(nodeenv.run(code='const cp=require(\"child_process\"); console.log(cp.execSync(\"npx --version\").toString().trim())'))"
+          python tests/_node_real.py
