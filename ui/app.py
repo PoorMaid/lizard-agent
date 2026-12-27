@@ -1696,6 +1696,15 @@ class App(tk.Tk):
             self.comp_panel.on_progress(payload)
         elif kind == "comp_done":
             self.comp_panel.on_done(payload)
+        elif kind == "comp_remove_done":
+            self.comp_panel.on_remove_done(payload)
+        elif kind == "settings_git":
+            win = payload.get("win")
+            try:
+                if win is not None and win.winfo_exists():
+                    win.show_git(payload.get("rows"), payload.get("err") or "")
+            except Exception:
+                pass
         elif kind == "mic_text":
             self.composer.append_voice(payload)
             try:

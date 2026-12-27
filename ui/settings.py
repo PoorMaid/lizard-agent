@@ -320,16 +320,29 @@ class Settings(tk.Toplevel):
 
     def refresh_git(self):
         try:
-            rows = gitenv.installed()
-            if rows:
-                text = "Git：%d 个 · %s · %s；便携 Git 在右栏「组件」安装/删除" % (len(rows), rows[0].get("version"), rows[0].get("source"))
-                self.git_line.configure(text=text, fg=theme.ACCENT)
-            elif os.name == "nt":
-                self.git_line.configure(text="Git：未安装；右栏「组件」可一键安装便携 MinGit，不需要管理员", fg=theme.WARN)
-            else:
-                self.git_line.configure(text="Git：未检测到；当前系统请用系统包管理器安装", fg=theme.DIM)
-        except Exception as e:
-            self.git_line.configure(text="Git：检查失败 %s" % str(e)[:120], fg=theme.ERR)
+            self.git_line.configure(text="Git：检查中…", fg=theme.DIM)
+        except Exception:
+            return
+        def work(cancel):
+            try:
+                rows = gitenv.installed()
+                self.app.q.put(("settings_git", {"win": self, "rows": rows}))
+            except Exception as e:
+                self.app.q.put(("settings_git", {"win": self, "err": str(e)[:160]}))
+        self.app.tasks.spawn("settings_git:%d" % id(self), work, exclusive=True)
+
+    def show_git(self, rows=None, err=""):
+        if err:
+            self.git_line.configure(text="Git：检查失败 %s" % err, fg=theme.ERR)
+            return
+        rows = rows or []
+        if rows:
+            text = "Git：%d 个 · %s · %s；便携 Git 在右栏「组件」安装/删除" % (len(rows), rows[0].get("version"), rows[0].get("source"))
+            self.git_line.configure(text=text, fg=theme.ACCENT)
+        elif os.name == "nt":
+            self.git_line.configure(text="Git：未安装；右栏「组件」可一键安装便携 MinGit，不需要管理员", fg=theme.WARN)
+        else:
+            self.git_line.configure(text="Git：未检测到；当前系统请用系统包管理器安装", fg=theme.DIM)
 
     def refresh_node(self):
         if getattr(self, "node_busy", False):

@@ -326,6 +326,22 @@ def node_run(code="", file="", args=None, cwd="", timeout=60):
     return nodeenv.run(code, file, args, cwd, timeout)
 
 
+def git_versions(limit=12):
+    rows = gitenv.latest_versions(limit)
+    if not rows:
+        return {"ok": False, "text": "没有取到 Git for Windows 版本列表；检查网络，或直接用 component_install(\"git\") 装最新版。"}
+    return {"ok": True, "text": "可用 Git for Windows MinGit 版本：\n" + "\n".join("- " + v for v in rows) + "\n安装用 git_install(version=\"2.56.1.2\")，不填则装最新版。"}
+
+
+def git_list():
+    rows = gitenv.installed()
+    return {"ok": True, "text": gitenv.brief(rows)}
+
+
+def git_install(version="", cfg=None):
+    return gitenv.install(version)
+
+
 def component_list(cfg=None):
     lines = []
     for it in components.status(cfg):
@@ -333,8 +349,8 @@ def component_list(cfg=None):
     return {"ok": True, "text": "组件状态：\n" + "\n".join(lines) + "\n安装用 component_install(id)，删除用 component_remove(id)。"}
 
 
-def component_install(cid, cfg=None):
-    r = components.install(cid, cfg)
+def component_install(cid, version="", cfg=None):
+    r = components.install(cid, cfg, version=version)
     return r if isinstance(r, dict) else {"ok": False, "text": "组件安装没有返回结果"}
 
 

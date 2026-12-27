@@ -413,7 +413,7 @@ MCP 资源
 · 右栏「组件」找到「Git 运行时（MinGit）」，点「安装」；约 50MB，解压到 %APPDATA%\\LizardAgent\\runtime\\git，不需要管理员，不覆盖系统 Git。
 · 安装时优先取 Git for Windows 最新正式版的 MinGit；ARM64 没有专用包时自动用 64 位包兼容运行。
 · 装好后自动把 git 目录加到当前软件 PATH，Git 工具、sh_run 里的 git、AI 的提交/差异操作直接可用；已经在系统装过 Git 的电脑不会重复装。
-· 想让 AI 自己处理：说「检查 Git，没有就装」，它会走 component_list / component_install；组件页也能删除便携 Git，系统 Git 不受影响。
+· 想让 AI 自己处理：说「检查 Git，没有就装」，它会走 git_list / git_versions / git_install；也可以 component_list / component_install("git") 走组件入口；组件页也能删除便携 Git，系统 Git 不受影响。
 · 运行体检和「诊断」会显示 Git 版本、路径和来源；如果当前目录不是仓库，Git 工具会明确提示，不会假装成功。
 
 """),

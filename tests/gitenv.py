@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import components, gitenv
+from core import components, gitenv, policy, toolgroups, tools
 
 FAILED = []
 
@@ -49,6 +49,15 @@ def main():
     cat = [x["id"] for x in components.catalog()]
     ck("git.component", "git" in cat)
     ck("git.status", "git" in [x["id"] for x in components.status({})])
+    ck("git.tools", all(x in tools.TOOLS for x in ("git_versions", "git_list", "git_install")))
+    ck("git.group", all(x in toolgroups.GROUPS["系统"] for x in ("git_versions", "git_list", "git_install")))
+    ck("git.policy", "git_install" in policy.ALWAYS_ASK)
+    ck("git.count", len(tools.TOOLS) == 95, len(tools.TOOLS))
+    gitenv.LOCK.acquire()
+    try:
+        ck("git.lock", gitenv.install("2.56.1.2").get("ok") is False)
+    finally:
+        gitenv.LOCK.release()
     if FAILED:
         print("失败 %d 项" % len(FAILED))
         return 1

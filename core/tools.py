@@ -1071,12 +1071,24 @@ def node_install(version=""):
     return appcontrol.node_install(version)
 
 
+def git_versions(limit=12):
+    return appcontrol.git_versions(limit)
+
+
+def git_list():
+    return appcontrol.git_list()
+
+
+def git_install(version=""):
+    return appcontrol.git_install(version)
+
+
 def component_list(cfg=None):
     return appcontrol.component_list(cfg)
 
 
-def component_install(id="", cfg=None):
-    return appcontrol.component_install(id, cfg)
+def component_install(id="", version="", cfg=None):
+    return appcontrol.component_install(id, version, cfg)
 
 
 def component_remove(id="", cfg=None):
@@ -1168,8 +1180,11 @@ TOOLS = {
     "node_list": {"desc": "检测本机已安装的 Node.js（版本、路径、来源），便携运行时不需要管理员", "risky": False, "fn": node_list, "args": ""},
     "node_run": {"desc": "用 Node.js 运行一段 JS 或脚本：code 和 file 二选一，可带 args、cwd、timeout；装好便携 Node 后 npm/npx 也可在命令里直接用", "risky": True, "fn": node_run, "args": "code, file, args, cwd, timeout"},
     "node_install": {"desc": "一键安装 Node.js LTS 便携运行时到数据目录（Windows，不要求管理员）；装好后自动加入当前软件 PATH，MCP 的 npx 可直接用；version 可写 22 或 22.20.0", "risky": True, "fn": node_install, "args": "version"},
+    "git_versions": {"desc": "列出 Git for Windows 最新 MinGit 版本（装到数据目录的便携版），参数 limit", "risky": False, "fn": git_versions, "args": "limit"},
+    "git_list": {"desc": "检测本机 Git 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": git_list, "args": ""},
+    "git_install": {"desc": "安装 Git for Windows MinGit 便携版到数据目录；version 可写 2.56.1.2，不填装最新；不需要管理员", "risky": True, "fn": git_install, "args": "version"},
     "component_list": {"desc": "查看按需组件状态（离线语音识别、Windows 中文 OCR、本地技能示例、便携 Git）", "risky": False, "fn": component_list, "args": ""},
-    "component_install": {"desc": "安装按需组件，id 为 asr / ocr / skills / git；asr 约 240MB，git 约 50MB，ocr 会触发 Windows 管理员确认", "risky": True, "fn": component_install, "args": "id"},
+    "component_install": {"desc": "安装按需组件，id 为 asr / ocr / skills / git；version 仅 Git 用，可指定 2.56.1.2；asr 约 240MB，git 约 50MB，ocr 会触发 Windows 管理员确认", "risky": True, "fn": component_install, "args": "id, version"},
     "component_remove": {"desc": "删除可在应用内删除的组件，id 为 asr（语音模型）或 git（便携运行时）", "risky": True, "fn": component_remove, "args": "id"},
     "image_read": {"desc": "读一张图片：尺寸 + 系统 OCR 文字（截图、照片里的字都能读），参数 path", "risky": False, "fn": image_read, "args": "path"},
     "checkpoint_list": {"desc": "列出自动文件检查点（只含 fs_write / fs_edit 改的文件与备份，shell 改的不含），参数 limit, session", "risky": False, "fn": checkpoint_list, "args": "limit, session"},

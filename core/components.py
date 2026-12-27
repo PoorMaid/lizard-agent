@@ -104,7 +104,7 @@ def _emit(progress, cid, **ev):
         pass
 
 
-def install(cid, cfg=None, progress=None, cancel=None):
+def install(cid, cfg=None, progress=None, cancel=None, version=""):
     _emit(progress, cid, stage="start", text="准备安装")
     if cid == "asr":
         def prog(name, done, total):
@@ -135,7 +135,7 @@ def install(cid, cfg=None, progress=None, cancel=None):
     if cid == "git":
         def prog(stage, pct, text):
             _emit(progress, cid, stage=stage, pct=pct, text=text)
-        r = gitenv.install(on_progress=prog, cancel=cancel)
+        r = gitenv.install(version, on_progress=prog, cancel=cancel)
         if r.get("cancelled"):
             return {"ok": False, "cancelled": True, "text": "已取消"}
         if r.get("ok"):

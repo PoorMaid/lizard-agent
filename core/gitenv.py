@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -17,6 +18,7 @@ IS_WIN = os.name == "nt"
 LATEST = "https://github.com/git-for-windows/git/releases/latest"
 EXPANDED = "https://github.com/git-for-windows/git/releases/expanded_assets/"
 RUNTIME = os.path.join(ROOT, "runtime", "git")
+LOCK = threading.Lock()
 VERSION_RE = re.compile(r"^\d+(?:\.\d+){1,3}$")
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -274,6 +276,15 @@ def _safe_extract(zf, dest):
 
 
 def install(version="", on_progress=None, cancel=None):
+    if not LOCK.acquire(False):
+        return {"ok": False, "text": "已有 Git 安装或删除任务在跑，等它结束后再试"}
+    try:
+        return _install(version, on_progress, cancel)
+    finally:
+        LOCK.release()
+
+
+def _install(version="", on_progress=None, cancel=None):
     if not IS_WIN:
         return {"ok": False, "text": "一键安装 Git 运行时只在 Windows 上使用；当前系统请用系统包管理器。"}
     item, err = resolve(version)
@@ -332,6 +343,15 @@ def install(version="", on_progress=None, cancel=None):
 
 
 def remove():
+    if not LOCK.acquire(False):
+        return {"ok": False, "text": "已有 Git 安装或删除任务在跑，等它结束后再试"}
+    try:
+        return _remove()
+    finally:
+        LOCK.release()
+
+
+def _remove():
     if not os.path.isdir(RUNTIME):
         return {"ok": False, "text": "没有便携 Git 运行时"}
     deactivate()

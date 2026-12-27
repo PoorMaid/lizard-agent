@@ -38,7 +38,7 @@ def main():
         script = pythonenv.run(file=path, args=["中文参数"])
         ck("python.run_file", script["ok"] and "arg=中文参数" in script["text"], script)
         ck("python.run_bad_version", pythonenv.run(code="print(1)", version="2.7")["ok"] is False)
-    ck("tools.total", len(tools.TOOLS) == 92, len(tools.TOOLS))
+    ck("tools.total", len(tools.TOOLS) == 95, len(tools.TOOLS))
     groups = dict(tools.grouped())
     ck("tools.group_new", "config_set" in groups.get("系统", ()) and "python_install" in groups.get("系统", ()) and "python_run" in groups.get("系统", ()))
     ck("component.group", "component_install" in groups.get("系统", ()))

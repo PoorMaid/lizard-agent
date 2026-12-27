@@ -68,7 +68,7 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.23
+            蜥蜴AI Agent · Windows 单文件版 v1.14.24
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
@@ -77,5 +77,6 @@ jobs:
             - Git 装好后自动前置到当前软件 PATH，Git 状态/差异/提交/历史与 sh_run 里的 git 直接可用；AI 也能用 component_install("git") 自己装
             - 环境页与诊断新增 Git 版本、路径、来源；缺 Git 时明确指到组件中心，不再只让人手动装 Git for Windows
             - Git 安装下载官方最新 MinGit、校验 zip、防路径穿越、解压后实测 git --version；真实 Windows runner 已验证成功
-            - 内置工具 92 个；Windows 构建先跑 23 套回归，再跑 exe 自检（含环境页 Git 状态控件）
+            - 新增 git_list / git_versions / git_install，AI 可查已装版本、可装版本并指定版本安装；组件安装也支持 version 参数
+            - 内置工具 95 个；Windows 构建先跑 23 套回归，再跑 exe 自检（含环境页 Git 状态控件）
             - 双击运行，无安装；命令执行与写文件默认逐次确认

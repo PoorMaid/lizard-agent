@@ -216,9 +216,35 @@ class ComponentsPanel(tk.Frame):
             return
         if not messagebox.askyesno("删除组件", "删除「%s」？\n只删这个可选组件，不影响聊天和已有配置。" % card["item"]["name"], parent=self):
             return
-        r = components.remove(cid, self.app.cfg)
-        self.say("%s：%s" % (card["item"]["name"], r.get("text") or ("已删除" if r.get("ok") else "删除失败")))
-        self.app.toast(r.get("text") or ("已删除" if r.get("ok") else "删除失败"))
+        name = "component:remove:" + cid
+        if self.app.tasks.alive(name):
+            self.app.toast("这个组件正在删除")
+            return
+        card["bar"].set(0)
+        self._set_busy(cid, True, "删除中")
+        self.say("开始删除：%s" % card["item"]["name"])
+
+        def work(cancel):
+            try:
+                r = components.remove(cid, self.app.cfg)
+            except Exception as e:
+                r = {"ok": False, "text": str(e)[:240]}
+            self.app.q.put(("comp_remove_done", {"id": cid, "result": r}))
+
+        self.app.tasks.spawn(name, work, exclusive=True)
+
+    def on_remove_done(self, payload):
+        cid = payload.get("id")
+        result = payload.get("result") or {}
+        card = self.cards.get(cid)
+        if card:
+            card["active"] = False
+            card["bar"].set(0)
+            card["badge"].configure(text="已删除" if result.get("ok") else "删除失败", fg=theme.ACCENT if result.get("ok") else theme.ERR)
+            self._set_busy(cid, False)
+        name = card["item"]["name"] if card else cid
+        self.say("%s：%s" % (name, result.get("text") or ("已删除" if result.get("ok") else "删除失败")))
+        self.app.toast(result.get("text") or ("已删除" if result.get("ok") else "删除失败"))
         try:
             self.app.mic_recognizer = None
             self.app.voice_panel.refresh_state()
@@ -232,6 +258,9 @@ class ComponentsPanel(tk.Frame):
             if self.app.tasks.cancel("component:" + cid):
                 hit = True
                 self.say("已请求取消：%s" % self.cards[cid]["item"]["name"])
+            if self.app.tasks.cancel("component:remove:" + cid):
+                hit = True
+                self.say("已请求取消删除：%s" % self.cards[cid]["item"]["name"])
         if self.app.tasks.cancel("component:all"):
             hit = True
             self.say("已请求取消：批量安装")
