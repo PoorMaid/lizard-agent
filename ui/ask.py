@@ -140,6 +140,7 @@ class AskDialog(tk.Toplevel):
         self.bind("<Key>", self._hotkey)
         self.protocol("WM_DELETE_WINDOW", lambda: self.done(True))
         self.grab_set()
+        self.after(20, self._focus)
         self.after(30, fit)
 
     def _bind_scroll(self, widget):
@@ -152,8 +153,15 @@ class AskDialog(tk.Toplevel):
         for child in widget.winfo_children():
             self._bind_scroll(child)
 
+    def _focus(self):
+        try:
+            self.lift()
+            self.focus_force()
+        except Exception:
+            pass
+
     def _hotkey(self, event):
-        ch = str(getattr(event, "char", "") or "")
+        ch = str(getattr(event, "char", "") or getattr(event, "keysym", "") or "")
         if not ch.isdigit():
             return ""
         idx = int(ch) - 1
