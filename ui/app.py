@@ -11,7 +11,7 @@ from core.agent import Agent, IO
 from core.config import Store, Sessions
 from core.fleet import Fleet, FleetIO
 from core.logs import LOG
-from core import capabilities, commands, context
+from core import appcontrol, capabilities, commands, context
 from core import checkpoints as cplib
 from core import hooks as hookslib
 from core import rules as ruleslib
@@ -89,6 +89,7 @@ class App(tk.Tk):
         self.sched_lock = threading.Lock()
         self.scheduler = schedlib.Scheduler(self.sched_store, self.run_scheduled, on_event=lambda ev: self.q.put(("sched_ev", ev)), enabled=lambda: bool((self.cfg.get("schedule") or {}).get("enabled", True)))
         self.build()
+        appcontrol.bind_ui(self._ui_action)
         self.register_caps()
         self.scheduler.start()
         self.apply_hotkey()
@@ -121,6 +122,7 @@ class App(tk.Tk):
         theme.button(right, "组件", self.open_components, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "侧栏", self.toggle_inspector, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "设置", self.open_settings, small=True).pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "环境", self.open_env, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "教程", self.open_tutorial, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "新会话", self.new_session, small=True).pack(side="right", padx=(theme.px(6), 0))
         self.prov_lbl = theme.label(right, "", "tiny", fg=theme.SUB, bg=theme.PANEL)
@@ -296,8 +298,50 @@ class App(tk.Tk):
         except Exception:
             pass
 
-    def open_settings(self):
-        Settings(self, self)
+    def open_settings(self, tab=""):
+        Settings(self, self, tab)
+
+    def open_env(self):
+        self.open_settings("环境")
+
+    def _ui_action(self, action, arg=""):
+        try:
+            self.q.put(("ui_action", {"action": action, "arg": arg}))
+        except Exception:
+            pass
+
+    def _ui_sync(self, fn, args):
+        if threading.current_thread() is threading.main_thread():
+            return fn(args)
+        item = {"fn": fn, "args": dict(args or {}), "done": threading.Event(), "result": {"ok": False, "text": "界面操作没有返回"}}
+        self.q.put(("ui_call", item))
+        if item["done"].wait(15):
+            return item["result"]
+        return {"ok": False, "text": "界面操作等待超时，稍后重试或手动点界面"}
+
+    def _run_ui_call(self, item):
+        try:
+            item["result"] = item["fn"](item.get("args") or {})
+        except Exception as e:
+            item["result"] = {"ok": False, "text": "界面操作失败：%s" % e}
+        finally:
+            item["done"].set()
+
+    def _apply_ui_action(self, action, arg=""):
+        act = str(action or "")
+        if act == "open_settings":
+            self.open_settings(str(arg or ""))
+        elif act == "config_saved":
+            self.on_config_saved()
+        elif act == "refresh":
+            try:
+                self.refresh_sessions()
+                self.refresh_memory()
+                self.update_status()
+            except Exception:
+                pass
+        elif act == "toast":
+            self.toast(str(arg or ""))
 
     def cycle_policy(self):
         m = policy.cycle(self.cfg)
@@ -498,6 +542,9 @@ class App(tk.Tk):
             capabilities.add(name, desc, args, (lambda a, c, f=fn: f(a)), ui=True, group=group)
 
     def _cap_panel(self, args):
+        return self._ui_sync(self._panel_now, args)
+
+    def _panel_now(self, args):
         pages = {"步骤": self.steps, "计划": self.plan_panel, "定时": self.sched_panel, "工作流": self.work, "编队": self.fleet_panel, "语音": self.voice_panel, "扩展": self.ext_panel, "技能": self.skill_panel, "规则": self.rules_panel, "检查点": self.cp_panel, "日志": self.logs, "记忆": self.mem, "诊断": self.diag_panel, "组件": self.comp_panel}
         key = (args.get("page") or "").strip()
         w = pages.get(key)
@@ -511,6 +558,9 @@ class App(tk.Tk):
         return {"ok": True, "text": "已切到「%s」页" % key}
 
     def _cap_policy(self, args):
+        return self._ui_sync(self._policy_now, args)
+
+    def _policy_now(self, args):
         mode = (args.get("mode") or "").strip().lower()
         if mode not in policy.MODES:
             return {"ok": False, "text": "权限档位只能是 strict / auto / yolo"}
@@ -522,6 +572,9 @@ class App(tk.Tk):
         return {"ok": True, "text": "权限已设为：%s" % policy.LABEL.get(mode, mode)}
 
     def _cap_plan(self, args):
+        return self._ui_sync(self._plan_now, args)
+
+    def _plan_now(self, args):
         on = bool(args.get("on")) if "on" in args else (not policy.plan_mode(self.cfg))
         self.cfg.set("plan_mode", on)
         self.cfg.save()
@@ -530,6 +583,9 @@ class App(tk.Tk):
         return {"ok": True, "text": "计划模式：%s" % ("开（只读，先出方案）" if on else "关（可以动手）")}
 
     def _cap_mode(self, args):
+        return self._ui_sync(self._mode_now, args)
+
+    def _mode_now(self, args):
         mode = (args.get("mode") or "").strip().lower()
         if mode not in ("solo", "fleet"):
             return {"ok": False, "text": "模式只能是 solo / fleet"}
@@ -1473,7 +1529,11 @@ class App(tk.Tk):
             self.after(60, self.pump)
 
     def handle(self, kind, payload):
-        if kind == "stream":
+        if kind == "ui_action":
+            self._apply_ui_action(payload.get("action"), payload.get("arg") or "")
+        elif kind == "ui_call":
+            self._run_ui_call(payload)
+        elif kind == "stream":
             self.chat.stream_append(payload)
         elif kind == "reset":
             self.chat.stream_reset()

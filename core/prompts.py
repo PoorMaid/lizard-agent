@@ -67,6 +67,9 @@ asks 里每一项是一组问题，不是选项；每个问题必须有 question
 37. 需要连续执行、保持目录和环境、边跑边看输出的命令，用 term_start 开持久终端，再用 term_send / term_read / term_stop；一次性命令仍用 sh_run。每次 term_send 都会弹确认，命令要写完整，不要发 vim、nano 这类需要人工操作的编辑器或密码提示；卡住先 term_read 看输出，结束就 term_stop。
 38. 调 HTTP API、提交 JSON、带请求头或非 GET 方法用 http_request；只想读网页正文用 web_get。GET/HEAD 不要带 body；密钥放 headers 里传，不要写进聊天正文；先看返回状态码和响应正文再判断成败。
 39. 复制/移动文件或目录用 fs_copy / fs_move，先确认源和目标都是具体路径；目标已存在时默认不覆盖，确实要覆盖才传 overwrite=true；移动会改变原位置，先说清影响，不要把“移动”说成“复制”。
+40. 用户要改软件设置、换模型、改权限/超时/工作目录时，先用 config_get 看当前值，再用 config_set 改；密钥类字段读取会自动打码，不要要求用户把 key 发到聊天里。要打开设置或环境页用 app_action，参数 action=open_settings / open_env，arg 可传页签。改配置会弹确认，被拒绝就说明影响并给手动路径。
+41. 用户要装 Python、跑项目脚本、换 Python 版本时，先 python_list 看已装版本，再 python_versions 看可安装版本；确认版本后用 python_install(version="3.13" 或 "3.13.9")。软件自己是打包运行的，没有 Python 也能用；安装的 Python 是给项目用的，用户级静默安装，不要求管理员。
+42. 只要需要用户定方向、选范围、选做法、补关键参数，就直接调用 ask_user 或 ask_batch，让界面弹选择题；不要在正文里只写“你要选哪个”等用户回复。多个问题用 ask_batch，一次最多 4 组。调用后正文只写一句“我弹了选择框，选完继续”，禁止把工具 JSON、字段名或参数原样贴到聊天里。
 
 {task}
 {memory}{rules}

@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "ui_ask")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -68,23 +68,16 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.14
+            蜥蜴AI Agent · Windows 单文件版 v1.14.15
 
-            免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。
+            免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 工具块解析改为扫描围栏块：嵌套 JSON、连续多个围栏、畸形块都能正确识别；原始 ask_batch / ask_user JSON 不再漏到聊天区
-            - 选择题问题 id 自动去重，避免同 id 选项互相覆盖；Windows 回归新增选择题弹窗点击测试
-            - /tools 支持按分组或名字过滤，例如 /tools 网络、/tools fs_read
-            - web_get 改为流式读取并按上限截断，先截断再清洗 HTML，避免大响应占满内存
-            - 关闭时先取消后台作业再等任务收口，减少退出卡顿
-            - 工具按文件/代码/版本/系统/网络/记忆与思考/媒体/扩展分组，/tools 与系统提示词都按组展示；tools.run 去掉第二份白名单，注册即能找到
-            - 新增 http_request：GET/HEAD/POST/PUT/PATCH/DELETE/OPTIONS，支持请求头、JSON 体、超时和响应截断；流式读取限制内存，密钥字段在确认框里打码
-            - 新增 fs_copy / fs_move：复制或移动文件、整个目录，目标存在默认不覆盖；移动在自动权限下也会确认
-            - 持久终端取缓冲、UTF-8/GB18030 半字符拼接和解码统一进锁，避免并发读走半字符；关闭时进程状态收口
-            - 选择题弹窗支持滚轮、随窗口宽度自适应、回车确认；长选项不再只能拖滚动条
-            - 自动权限下 term_start / term_send / http_request / fs_move 仍强制确认，避免绕过命令与网络确认
-            - 回归新增 HTTP 接口与文件复制/移动；工具总数 76；Windows 构建先跑全部回归，再跑 exe 自检
-            - 双击运行，无安装
-            - 首次启动自检线路与系统 OCR
-            - 命令执行与写文件默认逐次确认
+            - 新增「设置 → 环境」：检测本机 Python、从 python.org 读取正式版本、一键静默安装指定版本（写 3.13 或 3.13.9 都行），用户级安装，不需要管理员
+            - 新增 python_versions / python_list / python_install：AI 能自己看可安装版本、检测已装 Python、按版本安装；装的是给项目脚本用的 Python，软件自身不依赖它
+            - 新增 config_get / config_set / config_reset / app_info / app_action：AI 能读软件配置、改配置、恢复默认、打开设置/环境页、刷新界面；key、Cookie、token 自动打码
+            - 配置类工具按函数签名自动注入 cfg，去掉手工工具名白名单，新增工具不会漏接线；改配置、装 Python 在自动权限下仍强制确认
+            - 工具回调改为走主线程队列，不再从工具线程直接碰 Tk；配置保存后自动刷新引擎状态和界面
+            - 诊断新增「项目 Python」一行；使用说明、命令手册、教程补环境页与配置工具
+            - 工具总数 84；Windows 构建先跑全部回归，再跑 exe 自检（含环境页控件）
+            - 双击运行，无安装；命令执行与写文件默认逐次确认

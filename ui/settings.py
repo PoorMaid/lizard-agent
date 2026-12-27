@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import providers
+from core import providers, pythonenv
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -26,34 +26,46 @@ def check(parent, label, row, value=True, col=0):
 
 
 class Settings(tk.Toplevel):
-    def __init__(self, master, app):
+    def __init__(self, master, app, tab=""):
         tk.Toplevel.__init__(self, master)
         self.app = app
         self.cfg = app.cfg
         self.title("设置")
         self.configure(bg=theme.PANEL)
-        self.geometry("%dx%d" % (theme.px(800), theme.px(720)))
+        self.geometry("%dx%d" % (theme.px(820), theme.px(740)))
         self.minsize(theme.px(700), theme.px(560))
         self.transient(master)
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=theme.px(10), pady=theme.px(10))
+        self.nb = nb
         self.tab_engine = theme.frame(nb)
         self.tab_inject = theme.frame(nb)
         self.tab_behavior = theme.frame(nb)
+        self.tab_env = theme.frame(nb)
         self.tab_data = theme.frame(nb)
         nb.add(self.tab_engine, text="引擎")
         nb.add(self.tab_inject, text="网页注入")
         nb.add(self.tab_behavior, text="行为")
+        nb.add(self.tab_env, text="环境")
         nb.add(self.tab_data, text="数据")
         self.build_engine()
         self.build_inject()
         self.build_behavior()
+        self.build_env()
         self.build_data()
         bottom = theme.frame(self)
         bottom.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(12)))
         theme.button(bottom, "保存", self.save, kind="primary").pack(side="right")
         theme.button(bottom, "取消", self.destroy).pack(side="right", padx=theme.px(8))
         theme.button(bottom, "恢复默认引擎", self.reset_engine, small=True).pack(side="left")
+        if tab:
+            for name, child in (("引擎", self.tab_engine), ("网页注入", self.tab_inject), ("行为", self.tab_behavior), ("环境", self.tab_env), ("数据", self.tab_data)):
+                if name == tab or tab in name:
+                    try:
+                        nb.select(child)
+                    except Exception:
+                        pass
+                    break
 
     def build_engine(self):
         p = self.tab_engine
@@ -237,6 +249,113 @@ class Settings(tk.Toplevel):
         self.verify_detect = check(p, "没有配置命令时自动识别项目并选择测试/检查命令", 20, ver.get("detect", True))
         self.verify_rounds = field(p, "自动校验最多连续失败轮数（到上限停止，避免死循环）", 21, ver.get("max_rounds", 3), width=8)
         theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=22, column=0, columnspan=2, sticky="w", pady=theme.px(6))
+
+    def build_env(self):
+        p = self.tab_env
+        p.columnconfigure(0, weight=1)
+        theme.label(p, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python；默认用户级静默安装，不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(760), justify="left").grid(row=0, column=0, sticky="w", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
+        self.py_out = theme.text_widget(p, height=8, mono=True)
+        self.py_out.grid(row=1, column=0, sticky="nsew", padx=theme.px(10))
+        p.rowconfigure(1, weight=1)
+        row = theme.frame(p)
+        row.grid(row=2, column=0, sticky="we", padx=theme.px(10), pady=theme.px(8))
+        theme.button(row, "重新检测", self.refresh_python, small=True).pack(side="left")
+        theme.button(row, "打开安装目录", self.open_python_dir, small=True).pack(side="left", padx=theme.px(6))
+        self.py_state = theme.label(row, "准备就绪", "tiny", fg=theme.DIM)
+        self.py_state.pack(side="left", padx=theme.px(10))
+        pick = theme.frame(p)
+        pick.grid(row=3, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(6)))
+        theme.label(pick, "版本", "small", fg=theme.SUB).pack(side="left")
+        self.py_ver = ttk.Combobox(pick, width=14, values=list(pythonenv.FALLBACK))
+        self.py_ver.set("3.14")
+        self.py_ver.pack(side="left", padx=theme.px(6))
+        theme.button(pick, "安装选中版本", self.install_python, kind="primary", small=True).pack(side="left")
+        theme.button(pick, "刷新可用版本", self.refresh_python, small=True).pack(side="left", padx=theme.px(6))
+        self.py_bar = ttk.Progressbar(p, mode="determinate", maximum=100)
+        self.py_bar.grid(row=4, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.py_detail = theme.label(p, "", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
+        self.py_detail.grid(row=5, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.refresh_python()
+
+    def refresh_python(self):
+        try:
+            self.py_out.configure(state="normal")
+            self.py_out.delete("1.0", "end")
+            self.py_out.insert("1.0", "检测中…")
+            self.py_out.configure(state="disabled")
+        except Exception:
+            pass
+        self.python_progress("detect", 0, "正在检测本机 Python 和可用版本")
+
+        def work():
+            rows = pythonenv.installed()
+            versions = pythonenv.latest_versions(16)
+            self.ui(lambda: self.show_python(rows, versions))
+
+        self.app.tasks.spawn("python_env", lambda cancel: work(), exclusive=True)
+
+    def show_python(self, rows, versions):
+        try:
+            self.py_out.configure(state="normal")
+            self.py_out.delete("1.0", "end")
+            self.py_out.insert("1.0", pythonenv.brief(rows))
+            self.py_out.configure(state="disabled")
+        except Exception:
+            pass
+        try:
+            old = self.py_ver.get().strip()
+            self.py_ver.configure(values=versions or list(pythonenv.FALLBACK))
+            if old not in (versions or []):
+                self.py_ver.set((versions or list(pythonenv.FALLBACK))[0] if versions else "3.14")
+        except Exception:
+            pass
+        self.python_progress("detect", 100, "已检测到 %d 个 Python，共 %d 个可安装版本" % (len(rows), len(versions)))
+
+    def python_progress(self, stage, pct, text):
+        try:
+            self.py_bar["value"] = max(0, min(100, int(pct or 0)))
+            self.py_state.configure(text=str(text or stage)[:90], fg=theme.ACCENT if stage in ("download", "install", "done") else theme.DIM)
+        except Exception:
+            pass
+
+    def install_python(self):
+        version = (self.py_ver.get() or "").strip()
+        if not version:
+            messagebox.showinfo("选择版本", "先选一个 Python 版本；也可以直接输入 3.13 或 3.13.9。", parent=self)
+            return
+        if not messagebox.askyesno("安装 Python", "将下载并静默安装 Python %s（当前用户，不需要管理员）。安装期间可以继续用软件，完成后再刷新。继续？" % version, parent=self):
+            return
+        self.python_progress("download", 0, "准备下载 Python %s" % version)
+        self.py_detail.configure(text="正在下载安装包，网络慢时会久一点；下载完成后会自动静默安装。")
+
+        def work(cancel):
+            def progress(stage, pct, text):
+                self.ui(lambda: self.python_progress(stage, pct, text))
+            res = pythonenv.install(version, on_progress=progress, cancel=cancel)
+            self.ui(lambda: self.python_done(res))
+
+        self.app.tasks.spawn("python_install", lambda cancel: work(cancel), exclusive=True)
+
+    def python_done(self, res):
+        text = (res or {}).get("text") or "安装结束"
+        self.py_detail.configure(text=text)
+        self.python_progress("done", 100, text)
+        if (res or {}).get("ok"):
+            self.app.toast(text[:120])
+        else:
+            messagebox.showerror("Python 安装", text, parent=self)
+        self.refresh_python()
+
+    def open_python_dir(self):
+        import os as _os
+        base = _os.path.join(_os.environ.get("LOCALAPPDATA") or _os.path.expanduser("~"), "Programs", "Python")
+        try:
+            if _os.path.isdir(base):
+                _os.startfile(base)
+            else:
+                messagebox.showinfo("安装目录", "还没有用户级 Python 目录：%s" % base, parent=self)
+        except Exception as e:
+            messagebox.showinfo("安装目录", "%s\n%s" % (base, e), parent=self)
 
     def build_data(self):
         p = self.tab_data

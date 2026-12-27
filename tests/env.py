@@ -1,0 +1,53 @@
+import json
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from core import appcontrol, policy, pythonenv, toolgroups, tools
+from core.config import Store
+from core import questions
+
+
+def ck(name, ok, extra=""):
+    print(("PASS " if ok else "FAIL ") + name + (("  " + str(extra)[:300]) if extra and not ok else ""))
+    if not ok:
+        raise SystemExit(1)
+
+
+def main():
+    ck("python.version_clean", pythonenv.clean_version("Python 3.13.9") == "3.13.9")
+    ck("python.version_valid", pythonenv.valid_version("3.13") and pythonenv.valid_version("3.13.9") and not pythonenv.valid_version("2.7"))
+    full, err = pythonenv.resolve("3.13.9")
+    ck("python.resolve_full", full == "3.13.9" and not err, (full, err))
+    url, err = pythonenv.installer_url("3.13.9")
+    ck("python.installer_url", url.endswith(".exe") and "python.org" in url and not err, (url, err))
+    ck("python.installed_scan", isinstance(pythonenv.installed(), list))
+    if os.name != "nt":
+        ck("python.install_windows_only", pythonenv.install("3.13")["ok"] is False)
+    ck("python.always_ask", "python_install" in policy.ALWAYS_ASK and "config_set" in policy.ALWAYS_ASK)
+    ck("tools.total", len(tools.TOOLS) == 84, len(tools.TOOLS))
+    groups = dict(tools.grouped())
+    ck("tools.group_new", "config_set" in groups.get("系统", ()) and "python_install" in groups.get("系统", ()))
+    c = Store(path=os.path.join(tempfile.mkdtemp(), "config.json"))
+    ck("config.get_all", "keys" in appcontrol.config_get(c)["text"])
+    ck("config.set_number", appcontrol.config_set(c, "temperature", "0.3")["ok"])
+    ck("config.get_number", "0.3" in appcontrol.config_get(c, "temperature")["text"])
+    ck("config.set_nested", appcontrol.config_set(c, "voice.rate", "5")["ok"])
+    ck("config.get_nested", "5" in appcontrol.config_get(c, "voice.rate")["text"])
+    ck("config.secret_redacted", "***" in appcontrol.config_get(c, "custom.key")["text"])
+    ck("config.reset", appcontrol.config_reset(c, "temperature")["ok"] and abs(float(c.get("temperature")) - 0.6) < 0.001)
+    ck("tools.cfg_injection", "0.6" in tools.run("config_get", {"key": "temperature"}, cfg=c)["text"])
+    ck("tools.config_set", tools.run("config_set", {"key": "temperature", "value": "0.4"}, cfg=c)["ok"])
+    ck("tools.config_value", abs(float(c.get("temperature")) - 0.4) < 0.001)
+    ck("tools.config_secret_string", tools.run("config_set", {"key": "custom.key", "value": "123456"}, cfg=c)["ok"] and c.get("custom", {}).get("key") == "123456")
+    ck("app.info", json.loads(appcontrol.app_info()["text"])["frozen"] is False)
+    print("失败 0 项")
+    print("全部通过")
+
+
+if __name__ == "__main__":
+    main()

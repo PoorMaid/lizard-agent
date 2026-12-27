@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, git as gitlib, mcp, plugins, providers, screen, skills, tools, voice
+from . import asr, git as gitlib, mcp, plugins, providers, pythonenv, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 
@@ -90,6 +90,14 @@ def run(cfg):
         rows.append(_row("内置工具", "ok", "已注册 %d 个" % len(tools.TOOLS)))
     except Exception as e:
         rows.append(_row("内置工具", "fail", str(e)[:180]))
+    try:
+        pys = pythonenv.installed()
+        if pys:
+            rows.append(_row("项目 Python", "ok", "已装 %d 个：%s" % (len(pys), "、".join(x["version"] for x in pys[:4])), "设置 → 环境 可管理版本"))
+        else:
+            rows.append(_row("项目 Python", "warn", "未检测到（软件自身不需要 Python）", "设置 → 环境 可一键安装"))
+    except Exception as e:
+        rows.append(_row("项目 Python", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
     if not shutil.which("git"):
         rows.append(_row("Git", "warn", "未安装或不在 PATH", "装 Git for Windows 后重启软件，Git 工具才能用"))
     else:

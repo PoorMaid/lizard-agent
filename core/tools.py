@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from . import capabilities, checkpoints, diff, git as gitlib, hooks, jobs, rules, screen, skills, term, toolgroups, undo, workspace
+from . import appcontrol, capabilities, checkpoints, diff, git as gitlib, hooks, jobs, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -1013,6 +1013,38 @@ def plugin_list(cfg=None):
     return {"ok": True, "text": plugins.listing(cfg)}
 
 
+def config_get(key="", cfg=None):
+    return appcontrol.config_get(cfg, key)
+
+
+def config_set(key="", value="", cfg=None):
+    return appcontrol.config_set(cfg, key, value)
+
+
+def config_reset(key="", cfg=None):
+    return appcontrol.config_reset(cfg, key)
+
+
+def app_info():
+    return appcontrol.app_info()
+
+
+def app_action(action="", arg="", cfg=None):
+    return appcontrol.app_action(action, arg)
+
+
+def python_versions(limit=12):
+    return appcontrol.python_versions(limit)
+
+
+def python_list():
+    return appcontrol.python_list()
+
+
+def python_install(version=""):
+    return appcontrol.python_install(version)
+
+
 def update_check(cfg=None):
     from . import update
     try:
@@ -1085,6 +1117,14 @@ TOOLS = {
     "schedule_del": {"desc": "删掉一个定时任务，参数 id（schedule_list 里的那个）", "risky": False, "fn": schedule_del, "args": "id"},
     "plugin_list": {"desc": "列出本地插件目录里加载到的自定义工具（plug__名字）和失败原因", "risky": False, "fn": plugin_list, "args": ""},
     "update_check": {"desc": "检查 GitHub 上有没有新版本，返回当前版本/最新版本/更新说明", "risky": False, "fn": update_check, "args": ""},
+    "config_get": {"desc": "读软件配置：不传 key 返回全部公开配置与可用键；传 key（支持 a.b 嵌套）只读一项，密钥类字段自动打码", "risky": False, "fn": config_get, "args": "key"},
+    "config_set": {"desc": "改软件配置并保存：key 支持 a.b 嵌套，value 会自动识别数字/布尔/JSON；改完会重载界面，校验失败会自动修正", "risky": True, "fn": config_set, "args": "key, value"},
+    "config_reset": {"desc": "把一项软件配置恢复默认值，key 支持 a.b 嵌套", "risky": True, "fn": config_reset, "args": "key"},
+    "app_info": {"desc": "看软件版本、是否打包运行、Python、系统、配置目录和数据目录", "risky": False, "fn": app_info, "args": ""},
+    "app_action": {"desc": "操作软件界面：open_settings 打开设置（arg 可传 引擎/网页注入/行为/数据/环境）、open_env 打开环境、open_data_dir 打开数据目录、open_logs 打开日志、refresh 刷新界面、toast 弹提示、check_update 查更新", "risky": False, "fn": app_action, "args": "action, arg"},
+    "python_versions": {"desc": "列出 python.org 当前可安装的 Python 正式版，参数 limit", "risky": False, "fn": python_versions, "args": "limit"},
+    "python_list": {"desc": "检测本机已安装的 Python（版本、路径、来源），不需要软件自带 Python", "risky": False, "fn": python_list, "args": ""},
+    "python_install": {"desc": "一键静默安装指定 Python 正式版（Windows 用户级安装，不要求管理员）；version 可写 3.13 或 3.13.9，不填按最新稳定版", "risky": True, "fn": python_install, "args": "version"},
     "image_read": {"desc": "读一张图片：尺寸 + 系统 OCR 文字（截图、照片里的字都能读），参数 path", "risky": False, "fn": image_read, "args": "path"},
     "checkpoint_list": {"desc": "列出自动文件检查点（只含 fs_write / fs_edit 改的文件与备份，shell 改的不含），参数 limit, session", "risky": False, "fn": checkpoint_list, "args": "limit, session"},
     "checkpoint_diff": {"desc": "预览某个检查点回滚后的差异（+ 是恢复后的内容，- 是会被移除的行），参数 id, path（可选，只预览一个文件）", "risky": False, "fn": checkpoint_diff, "args": "id, path"},
@@ -1207,8 +1247,6 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
         return {"ok": False, "text": "设置里关掉了文件写入"}
     fn = meta["fn"]
     kwargs = dict(args or {})
-    if name in ("second_opinion", "delegate", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_read_resource", "project_check", "schedule_add", "schedule_list", "schedule_del", "plugin_list", "update_check", "checkpoint_list", "checkpoint_diff", "checkpoint_restore", "checkpoint_drop", "skill_list", "skill_read", "skill_run", "skill_new", "skill_toggle", "skill_del", "rules_list", "rules_add", "rules_del", "rules_toggle", "rules_test", "hooks_list", "hooks_add", "hooks_del", "hooks_toggle"):
-        kwargs["cfg"] = cfg
     dropped = []
     try:
         params = inspect.signature(fn).parameters
@@ -1217,6 +1255,8 @@ def run(name, args, allow_shell=True, allow_write=True, cfg=None):
                 if k not in params:
                     dropped.append(k)
                     kwargs.pop(k)
+        if cfg is not None and "cfg" in params:
+            kwargs["cfg"] = cfg
     except Exception:
         params = {}
     try:
