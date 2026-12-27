@@ -10,6 +10,7 @@ import zipfile
 
 import requests
 
+from . import netfile
 from .config import ROOT
 from .logs import LOG
 from .providers import UA, short_err
@@ -311,34 +312,7 @@ def _report(cb, stage, pct, text):
 
 
 def _download(url, path, on_progress=None, cancel=None):
-    r = requests.get(url, stream=True, timeout=(15, 60), headers={"User-Agent": UA})
-    if r.status_code != 200:
-        return False, "下载失败：HTTP %s" % r.status_code
-    try:
-        total = int(r.headers.get("Content-Length") or 0)
-    except Exception:
-        total = 0
-    got = 0
-    try:
-        with open(path, "wb") as f:
-            for chunk in r.iter_content(262144):
-                if cancel is not None and cancel.is_set():
-                    return False, "已取消"
-                if not chunk:
-                    continue
-                f.write(chunk)
-                got += len(chunk)
-                pct = (got * 90.0 / total) if total else 0
-                _report(on_progress, "download", pct, "下载 Git %.1f / %.1f MB" % (got / 1048576.0, (total or 0) / 1048576.0))
-    finally:
-        try:
-            r.close()
-        except Exception:
-            pass
-    if got < 5000000:
-        return False, "安装包不完整（%d 字节）" % got
-    return True, ""
-
+    return netfile.download(url, path, on_progress, cancel, label="Git", min_bytes=5000000, max_pct=90)
 
 def _safe_extract(zf, dest):
     root = os.path.abspath(dest)

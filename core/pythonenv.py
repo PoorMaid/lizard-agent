@@ -11,6 +11,7 @@ import time
 
 import requests
 
+from . import netfile
 from .logs import LOG
 from .providers import UA, short_err
 
@@ -222,35 +223,7 @@ def _report(cb, stage, pct, text):
 
 
 def _download(url, path, on_progress=None, cancel=None):
-    r = requests.get(url, stream=True, timeout=(15, 60), headers={"User-Agent": UA})
-    if r.status_code != 200:
-        return False, "下载失败：HTTP %s" % r.status_code
-    total = 0
-    try:
-        total = int(r.headers.get("Content-Length") or 0)
-    except Exception:
-        total = 0
-    got = 0
-    try:
-        with open(path, "wb") as f:
-            for chunk in r.iter_content(262144):
-                if cancel is not None and cancel.is_set():
-                    return False, "已取消"
-                if not chunk:
-                    continue
-                f.write(chunk)
-                got += len(chunk)
-                pct = (got * 100.0 / total) if total else 0
-                _report(on_progress, "download", pct, "下载安装包 %.1f / %.1f MB" % (got / 1048576.0, (total or 0) / 1048576.0))
-    finally:
-        try:
-            r.close()
-        except Exception:
-            pass
-    if got < 1000000:
-        return False, "安装包不完整（%d 字节）" % got
-    return True, ""
-
+    return netfile.download(url, path, on_progress, cancel, label="Python 安装包", min_bytes=1000000, max_pct=100)
 
 def _install_args(path):
     return [path, "/quiet", "InstallAllUsers=0", "PrependPath=0", "Include_test=0", "Include_launcher=0", "Include_doc=0", "Include_pip=1", "Include_tcltk=1", "Shortcuts=0", "AssociateFiles=0", "SimpleInstall=1"]

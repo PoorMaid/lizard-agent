@@ -106,15 +106,23 @@ def run(cfg):
             rows.append(_row("Node.js", "warn", "未检测到（MCP 的 npx 需要它）", "设置 → 环境 可一键安装便携版，不用管理员"))
     except Exception as e:
         rows.append(_row("Node.js", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
-    if not shutil.which("git"):
-        rows.append(_row("Git", "warn", "未安装或不在 PATH", "装 Git for Windows 后重启软件，Git 工具才能用"))
+    try:
+        gits = gitenv.installed()
+    except Exception as e:
+        gits = []
+        git_err = str(e)[:180]
     else:
+        git_err = ""
+    if not gits:
+        rows.append(_row("Git", "warn", git_err or "未检测到便携 Git 或系统 Git", "设置 → 环境 点「一键补齐缺失」，或到组件页安装便携 Git"))
+    else:
+        it = gits[0]
         try:
             gs = gitlib.status()
             if gs.get("ok"):
-                rows.append(_row("Git", "ok", "%s · 改动 %d 个" % (gs.get("root") or "-", len(gs.get("changes") or []))))
+                rows.append(_row("Git", "ok", "%s · %s · 改动 %d 个" % (it.get("version") or "?", it.get("source") or "-", len(gs.get("changes") or []))))
             else:
-                rows.append(_row("Git", "warn", "已安装，当前目录不是 Git 仓库", "在计划板打开 Git 状态可看；需要仓库目录才能用 Git 工具"))
+                rows.append(_row("Git", "ok", "已安装 %s · 当前目录不是 Git 仓库" % (it.get("version") or "?"), "需要仓库目录才能用 Git 工具"))
         except Exception as e:
             rows.append(_row("Git", "warn", str(e)[:180]))
     try:
