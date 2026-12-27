@@ -80,5 +80,5 @@ jobs:
             - 新增 git_list / git_versions / git_install，AI 可查已装版本、可装版本并指定版本安装；组件安装也支持 version 参数
             - Python / Node.js / Git 安装官方源失败自动切换国内镜像；Node 仍按官方 SHA256 校验
             - 新增 env_bootstrap：一次只补齐缺失的 Python / Node.js / Git，设置页「一键补齐缺失」带进度和停止；Python / Node.js 安装互斥锁避免并发写坏运行时
-            - 内置工具 96 个；Windows 构建先跑 24 套回归，再跑 exe 自检（含环境页 Git 状态控件）
+            - 内置工具 97 个；Windows 构建先跑 24 套回归，再跑 exe 自检（含运行环境总览与一键补齐控件）
             - 双击运行，无安装；命令执行与写文件默认逐次确认
