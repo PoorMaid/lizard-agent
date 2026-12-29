@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "proc", "deps")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -45,6 +45,13 @@ jobs:
         run: |
           python -c "import sys; from core import goenv; r=goenv.install('1.27.5'); print(r); sys.exit(0 if r.get('ok') else 1)"
           if (Test-Path runtime/go) { Remove-Item -Recurse -Force runtime/go }
+
+      - name: java runtime smoke
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -c "import sys; from core import javaenv; r=javaenv.install('21'); print(r); sys.exit(0 if r.get('ok') else 1)"
+          if (Test-Path runtime/java) { Remove-Item -Recurse -Force runtime/java }
 
       - name: build
         run: |
@@ -75,15 +82,16 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.33
+            蜥蜴AI Agent · Windows 单文件版 v1.14.34
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 新增 Go 便携运行时：go_versions / go_list / go_install，下载官方 Windows zip、校验 SHA256、便携解压到数据目录，不需要管理员
-            - Go 装好后自动设置 GOROOT 并把 bin 前置到当前软件 PATH；go.mod 项目的 go mod download、go test、go run 可直接用
-            - env_status / env_bootstrap 扩到 Python / Node.js / Git / Go 四项，设置页环境区新增 Go 状态；只补缺失项，已就绪的不动
-            - Go 下载优先 go.dev，失败切 golang.google.cn / 阿里云；安装包校验官方 SHA256，解压后实测 go version
-            - 项目依赖 deps_scan / deps_install 保持固定包管理器命令与逐条汇总，Go 项目检测到 go.mod 会直接使用已装 Go
-            - 内置工具 102 个；Windows 构建先跑 26 套回归，再跑 exe 自检与冒烟启动
+            - 新增 Java / JDK 便携运行时：java_versions / java_list / java_install，默认 Temurin JDK 21，也可装 17 / 25
+            - JDK 优先 Adoptium 官方 API，下载失败自动切华为云 OpenJDK 21.0.2；官方包校验 SHA256，解压后实测 java -version
+            - 装好后自动设置 JAVA_HOME 并把 bin 前置到当前软件 PATH；javac、java、Maven、Gradle 项目可直接用
+            - env_status / env_bootstrap 扩到 Python / Node.js / Git / Go / Java 五项，设置页环境区新增 Java 状态与版本下拉；只补缺失项
+            - 项目里有 mvnw / gradlew 时，deps_scan、deps_install 与 project_check 优先使用项目包装器，不再强制全局 Maven / Gradle
+            - Java 不在时给出明确安装提示；项目依赖仍按固定包管理器命令逐条执行并汇总
+            - 内置工具 105 个；Windows 构建先跑 27 套回归，再跑 exe 自检、Go/JDK 实机安装冒烟与启动冒烟
             - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认

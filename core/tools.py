@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from . import appcontrol, capabilities, checkpoints, deps, diff, git as gitlib, goenv, hooks, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
+from . import appcontrol, capabilities, checkpoints, deps, diff, git as gitlib, goenv, hooks, javaenv, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -1095,6 +1095,18 @@ def go_install(version="", cfg=None):
     return goenv.install(version)
 
 
+def java_versions(limit=12):
+    return appcontrol.java_versions(limit)
+
+
+def java_list():
+    return appcontrol.java_list()
+
+
+def java_install(version="", cfg=None):
+    return javaenv.install(version)
+
+
 def env_status():
     return appcontrol.env_status()
 
@@ -1214,8 +1226,11 @@ TOOLS = {
     "go_versions": {"desc": "列出 Go 官方当前可安装的 Windows 版本（按本机架构选 zip），参数 limit", "risky": False, "fn": go_versions, "args": "limit"},
     "go_list": {"desc": "检测本机 Go 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": go_list, "args": ""},
     "go_install": {"desc": "安装 Go 便携运行时到数据目录，不需要管理员；version 可写 1.27 或 1.27.5，不填装最新", "risky": True, "fn": go_install, "args": "version"},
-    "env_status": {"desc": "一次性汇总 Python / Node.js / Git / Go 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
-    "env_bootstrap": {"desc": "一键补齐缺失的 Python / Node.js / Git / Go 运行时（只装缺的，已就绪的不动）；需要联网，安装包都走官方源与国内镜像回退", "risky": True, "fn": env_bootstrap, "args": ""},
+    "java_versions": {"desc": "列出 Adoptium Temurin JDK 可安装的 Windows 版本（默认 21/17/25，含镜像回退），参数 limit", "risky": False, "fn": java_versions, "args": "limit"},
+    "java_list": {"desc": "检测本机 Java/JDK 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": java_list, "args": ""},
+    "java_install": {"desc": "安装 Temurin JDK 便携运行时到数据目录，不需要管理员；version 可写 21、17、25 或完整版本，不填装 21", "risky": True, "fn": java_install, "args": "version"},
+    "env_status": {"desc": "一次性汇总 Python / Node.js / Git / Go / Java 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
+    "env_bootstrap": {"desc": "一键补齐缺失的 Python / Node.js / Git / Go / Java 运行时（只装缺的，已就绪的不动）；需要联网，安装包都走官方源与国内镜像回退", "risky": True, "fn": env_bootstrap, "args": ""},
     "deps_scan": {"desc": "扫描项目依赖文件（requirements.txt、package.json、go.mod、Cargo.toml、.sln、pom.xml、build.gradle、Gemfile、composer.json）并列出将执行的安装命令，不安装", "risky": False, "fn": deps_scan, "args": "path"},
     "deps_install": {"desc": "按 deps_scan 的计划安装项目依赖，逐条执行固定命令并汇总输出；缺失运行时会提示先装运行时；高风险，执行前确认", "risky": True, "fn": deps_install, "args": "path, timeout"},
     "component_list": {"desc": "查看按需组件状态（离线语音识别、Windows 中文 OCR、本地技能示例、便携 Git）", "risky": False, "fn": component_list, "args": ""},

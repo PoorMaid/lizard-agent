@@ -76,7 +76,7 @@ def main():
     groups = dict(tools.grouped())
     ck("node.group", all(x in groups.get("系统", []) for x in ("node_versions", "node_list", "node_run", "node_install")))
     ck("node.policy", all(x in __import__("core.policy", fromlist=["ALWAYS_ASK"]).ALWAYS_ASK for x in ("node_install", "node_run")))
-    ck("node.total", len(tools.TOOLS) == 102, len(tools.TOOLS))
+    ck("node.total", len(tools.TOOLS) == 105, len(tools.TOOLS))
     if FAILED:
         print("失败 %d 项" % len(FAILED))
         return 1

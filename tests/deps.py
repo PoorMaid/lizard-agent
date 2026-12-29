@@ -59,6 +59,15 @@ def main():
         finally:
             deps.proc.run = old_run
         ck("deps.install", res["ok"] and len(calls) == 3 and "全部依赖命令已跑完" in res["text"], (res, calls))
+        wrap = tempfile.mkdtemp()
+        open(os.path.join(wrap, "pom.xml"), "w", encoding="utf-8").close()
+        open(os.path.join(wrap, "build.gradle"), "w", encoding="utf-8").close()
+        open(os.path.join(wrap, "mvnw.cmd"), "w", encoding="utf-8").close()
+        open(os.path.join(wrap, "gradlew.bat"), "w", encoding="utf-8").close()
+        deps._which = lambda *names: os.path.join(wrap, "java.exe") if "java" in names else ""
+        wplan = deps.detect(wrap)
+        wmap = {x["manager"]: x for x in wplan["items"]}
+        ck("deps.wrapper", "mvnw" in wmap and "gradlew" in wmap and wmap["mvnw"]["argv"][0].endswith("mvnw.cmd") and wmap["gradlew"]["argv"][0].endswith("gradlew.bat"), wplan)
     finally:
         deps._python, deps._npm, deps._which = old
     deps.LOCK.acquire()
@@ -69,7 +78,7 @@ def main():
     ck("deps.tools", all(x in tools.TOOLS for x in ("deps_scan", "deps_install")))
     ck("deps.group", all(x in toolgroups.GROUPS["代码"] for x in ("deps_scan", "deps_install")))
     ck("deps.policy", "deps_install" in policy.ALWAYS_ASK)
-    ck("deps.total", len(tools.TOOLS) == 102, len(tools.TOOLS))
+    ck("deps.total", len(tools.TOOLS) == 105, len(tools.TOOLS))
     if FAILED:
         print("失败 %d 项" % len(FAILED))
         return 1

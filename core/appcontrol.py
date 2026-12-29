@@ -4,7 +4,7 @@ import os
 import platform
 import sys
 
-from . import components, gitenv, goenv, nodeenv, pythonenv
+from . import components, gitenv, goenv, javaenv, nodeenv, pythonenv
 from .config import CFG_PATH, DEFAULTS, LOG_DIR, ROOT
 from .logs import LOG
 
@@ -278,6 +278,16 @@ def app_info():
         data["git"] = (gits[0]["version"] + " " + gits[0]["path"]) if gits else "未检测到"
     except Exception as e:
         data["git"] = "检查失败：%s" % str(e)[:80]
+    try:
+        gos = goenv.installed()
+        data["go"] = (gos[0]["version"] + " " + gos[0]["path"]) if gos else "未检测到"
+    except Exception as e:
+        data["go"] = "检查失败：%s" % str(e)[:80]
+    try:
+        javas = javaenv.installed()
+        data["java"] = (javas[0]["version"] + " " + javas[0]["path"]) if javas else "未检测到"
+    except Exception as e:
+        data["java"] = "检查失败：%s" % str(e)[:80]
     return {"ok": True, "text": json.dumps(data, ensure_ascii=False, indent=1)}
 
 
@@ -358,12 +368,29 @@ def go_install(version="", cfg=None):
     return goenv.install(version)
 
 
+def java_versions(limit=12):
+    rows = javaenv.available(limit)
+    if not rows:
+        return {"ok": False, "text": "没有取到 JDK 版本列表；检查网络，或直接用 java_install(\"21\") 指定大版本。"}
+    return {"ok": True, "text": "可用 JDK 版本：\n" + "\n".join("- %s  %s  %s" % (x.get("version"), x.get("source"), ("%d MB" % (int(x.get("size") or 0) / 1048576)) if x.get("size") else "") for x in rows) + "\n安装用 java_install(version=\"21\")，不填默认 21。"}
+
+
+def java_list():
+    rows = javaenv.installed()
+    return {"ok": True, "text": javaenv.brief(rows)}
+
+
+def java_install(version="", cfg=None):
+    return javaenv.install(version)
+
+
 def env_status():
     groups = (
         ("Python", pythonenv.installed(), 'python_install(version="3.13")'),
         ("Node.js", nodeenv.installed(), 'node_install(version="22")'),
         ("Git", gitenv.installed(), 'git_install(version="2.56.1.2")'),
         ("Go", goenv.installed(), 'go_install(version="1.27.5")'),
+        ("Java", javaenv.installed(), 'java_install(version="21")'),
     )
     lines = ["运行环境："]
     missing = []
@@ -377,7 +404,7 @@ def env_status():
     if missing:
         lines.append("缺少：" + "；".join(missing) + "。安装后会加入当前软件 PATH。")
     else:
-        lines.append("四种外部运行时都已就绪；软件本身仍可独立运行。")
+        lines.append("五种外部运行时都已就绪；软件本身仍可独立运行。")
     return {"ok": True, "text": "\n".join(lines)}
 
 
@@ -387,6 +414,7 @@ def env_bootstrap(on_progress=None, cancel=None):
         ("Node.js", "22", nodeenv.installed, nodeenv.install),
         ("Git", "", gitenv.installed, gitenv.install),
         ("Go", "", goenv.installed, goenv.install),
+        ("Java", "21", javaenv.installed, javaenv.install),
     )
     targets = []
     skipped = []

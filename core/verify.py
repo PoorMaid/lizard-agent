@@ -68,6 +68,21 @@ def _bin(names, available):
     return ""
 
 
+def _wrapper(root, *names):
+    for name in names:
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
+def _cmd(path):
+    text = str(path or "").strip()
+    if not text:
+        return ""
+    return '"%s"' % text if any(ch in text for ch in " \t") else text
+
+
 def _python(root, available):
     cmds = []
     py = _bin(("python", "py", "python3"), available)
@@ -138,15 +153,20 @@ def _rust(root, available):
 def _java(root, available):
     if not _exists(root, JAVA_FILES):
         return [], []
+    java = _bin(("java", "java.exe"), available)
+    if not java:
+        return [], ["Java 项目（没找到 java/JDK，可用 java_install）"]
     if os.path.isfile(os.path.join(root, "pom.xml")):
-        mvn = _bin(("mvn", "mvn.cmd"), available)
+        wrapper = _wrapper(root, "mvnw.cmd", "mvnw")
+        mvn = _cmd(wrapper) if wrapper else _bin(("mvn", "mvn.cmd"), available)
         if mvn:
-            return [{"cmd": "%s -q test" % mvn, "kind": "test", "source": "pom.xml"}], ["Maven 项目"]
-        return [], ["Maven 项目（没找到 mvn）"]
-    gradle = _bin(("gradle", "gradle.bat"), available)
+            return [{"cmd": "%s -q test" % mvn, "kind": "test", "source": "mvnw" if wrapper else "pom.xml"}], ["Maven 项目"]
+        return [], ["Maven 项目（没找到 mvn/mvnw）"]
+    wrapper = _wrapper(root, "gradlew.bat", "gradlew")
+    gradle = _cmd(wrapper) if wrapper else _bin(("gradle", "gradle.bat"), available)
     if gradle:
-        return [{"cmd": "%s test" % gradle, "kind": "test", "source": "build.gradle"}], ["Gradle 项目"]
-    return [], ["Gradle 项目（没找到 gradle）"]
+        return [{"cmd": "%s test" % gradle, "kind": "test", "source": "gradlew" if wrapper else "build.gradle"}], ["Gradle 项目"]
+    return [], ["Gradle 项目（没找到 gradle/gradlew）"]
 
 
 def _dotnet(root, available):
@@ -176,7 +196,7 @@ def detect(root="", available=None):
     root = os.path.abspath(root or os.getcwd())
     if not os.path.isdir(root):
         return {"ok": False, "root": root, "kind": "", "signals": [], "commands": [], "notes": ["工作目录不存在"]}
-    avail = set(available) if available is not None else {n for n in ("python", "py", "python3", "npm", "npm.cmd", "go", "cargo", "mvn", "mvn.cmd", "gradle", "gradle.bat", "dotnet", "make") if shutil.which(n)}
+    avail = set(available) if available is not None else {n for n in ("python", "py", "python3", "npm", "npm.cmd", "go", "cargo", "mvn", "mvn.cmd", "gradle", "gradle.bat", "dotnet", "java", "java.exe", "make") if shutil.which(n)}
     groups = []
     notes = []
     for fn in (_python, _node, _go, _rust, _java, _dotnet, _make):

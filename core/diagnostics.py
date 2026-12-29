@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, git as gitlib, gitenv, goenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
+from . import asr, git as gitlib, gitenv, goenv, javaenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 
@@ -133,6 +133,14 @@ def run(cfg):
             rows.append(_row("Go", "warn", "未检测到；Go 项目需要它", "设置 → 环境 一键补齐，或 go_install()"))
     except Exception as e:
         rows.append(_row("Go", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
+    try:
+        javas = javaenv.installed()
+        if javas:
+            rows.append(_row("Java", "ok", "%s · %s" % (javas[0].get("version") or "?", javas[0].get("source") or "-"), "Maven / Gradle / Java 项目可直接用"))
+        else:
+            rows.append(_row("Java", "warn", "未检测到；Java / Maven / Gradle 项目需要它", "设置 → 环境 一键补齐，或 java_install()"))
+    except Exception as e:
+        rows.append(_row("Java", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
     try:
         ps = plugins.stats(cfg)
         status = "ok" if ps.get("bad", 0) == 0 else "warn"

@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import appcontrol, gitenv, goenv, nodeenv, providers, pythonenv
+from core import appcontrol, gitenv, goenv, javaenv, nodeenv, providers, pythonenv
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -262,7 +262,7 @@ class Settings(tk.Toplevel):
         head = theme.frame(p)
         head.grid(row=0, column=0, sticky="we", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
         head.columnconfigure(0, weight=1)
-        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python / Node.js / Git / Go；Python 默认用户级静默安装，Node / Git / Go 为便携版，都不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
+        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python / Node.js / Git / Go / Java；Python 默认用户级静默安装，Node / Git / Go / Java 为便携版，都不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
         self.boot_btn = theme.button(head, "一键补齐缺失", self.bootstrap_env, kind="primary", small=True)
         self.boot_btn.grid(row=0, column=1, sticky="e", padx=(theme.px(8), 0))
         self.boot_cancel_btn = theme.button(head, "停止补齐", self.cancel_bootstrap, small=True)
@@ -320,6 +320,20 @@ class Settings(tk.Toplevel):
         self.git_line.grid(row=12, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
         self.go_line = theme.label(p, "Go：检查中…", "tiny", fg=theme.DIM, wraplength=theme.px(760), justify="left")
         self.go_line.grid(row=13, column=0, sticky="w", padx=theme.px(10), pady=(0, theme.px(8)))
+        jrow = theme.frame(p)
+        jrow.grid(row=14, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.java_line = theme.label(jrow, "Java：检查中…", "tiny", fg=theme.DIM, wraplength=theme.px(330), justify="left")
+        self.java_line.pack(side="left", fill="x", expand=True)
+        self.java_ver = ttk.Combobox(jrow, width=7, values=("21", "17", "25"))
+        self.java_ver.set("21")
+        self.java_ver.pack(side="left", padx=theme.px(6))
+        self.java_install_btn = theme.button(jrow, "安装 JDK", self.install_java, kind="primary", small=True)
+        self.java_install_btn.pack(side="left")
+        self.java_cancel_btn = theme.button(jrow, "取消", self.cancel_java, small=True)
+        self.java_cancel_btn.pack(side="left", padx=theme.px(4))
+        self.java_cancel_btn.configure(state="disabled")
+        self.java_cancel = threading.Event()
+        self.java_busy = False
         self.py_cancel = threading.Event()
         self.py_busy = False
         self.node_cancel = threading.Event()
@@ -330,22 +344,23 @@ class Settings(tk.Toplevel):
         self.refresh_node()
         self.refresh_git()
         self.refresh_go()
+        self.refresh_java()
 
     def bootstrap_env(self):
         if self.boot_busy:
             self.app.toast("已经有运行环境补齐任务在跑")
             return
-        if self.py_busy or self.node_busy:
-            self.app.toast("先等当前 Python / Node 安装结束")
+        if self.py_busy or self.node_busy or self.java_busy:
+            self.app.toast("先等当前运行时安装结束")
             return
-        if not messagebox.askyesno("补齐运行环境", "会依次安装当前缺失的 Python、Node.js、Git、Go：只装缺的，已就绪的不动。需要联网，下载和安装可能要几分钟。继续？", parent=self):
+        if not messagebox.askyesno("补齐运行环境", "会依次安装当前缺失的 Python、Node.js、Git、Go、Java：只装缺的，已就绪的不动。需要联网，下载和安装可能要几分钟。继续？", parent=self):
             return
         self.boot_busy = True
         self.boot_cancel.clear()
         self.boot_btn.configure(state="disabled")
         self.boot_cancel_btn.configure(state="normal")
         self.py_bar["value"] = 0
-        self.py_detail.configure(text="一键补齐中：先检测 Python / Node.js / Git / Go，再按缺失顺序安装。")
+        self.py_detail.configure(text="一键补齐中：先检测 Python / Node.js / Git / Go / Java，再按缺失顺序安装。")
 
         def work(cancel):
             def progress(stage, pct, text):
@@ -402,6 +417,7 @@ class Settings(tk.Toplevel):
         self.refresh_node()
         self.refresh_git()
         self.refresh_go()
+        self.refresh_java()
 
     def refresh_git(self):
         try:
@@ -456,6 +472,107 @@ class Settings(tk.Toplevel):
             self.go_line.configure(text="Go：未安装；顶部「一键补齐缺失」会补 Go，AI 也可用 go_install()", fg=theme.WARN)
         else:
             self.go_line.configure(text="Go：未检测到；当前系统请用系统包管理器安装", fg=theme.DIM)
+
+    def refresh_java(self):
+        if getattr(self, "java_busy", False):
+            return
+        try:
+            self.java_line.configure(text="Java：检查中…", fg=theme.DIM)
+        except Exception:
+            return
+        def work(cancel):
+            try:
+                rows = javaenv.installed()
+                self.app.q.put(("settings_java", {"win": self, "rows": rows}))
+            except Exception as e:
+                self.app.q.put(("settings_java", {"win": self, "err": str(e)[:160]}))
+        self.app.tasks.spawn("settings_java:%d" % id(self), work, exclusive=True)
+
+    def show_java(self, rows=None, err=""):
+        if err:
+            self.java_line.configure(text="Java：检查失败 %s" % err, fg=theme.ERR)
+            return
+        rows = rows or []
+        if rows:
+            text = "Java：%d 个 · %s · %s" % (len(rows), rows[0].get("version"), rows[0].get("source"))
+            self.java_line.configure(text=text, fg=theme.ACCENT)
+        elif os.name == "nt":
+            self.java_line.configure(text="Java：未安装；JDK 便携版约 140~205MB，装到数据目录，不需要管理员", fg=theme.WARN)
+        else:
+            self.java_line.configure(text="Java：未检测到；当前系统请用系统包管理器安装", fg=theme.DIM)
+
+    def install_java(self):
+        version = (self.java_ver.get() or "").strip() or "21"
+        if self.java_busy:
+            self.app.toast("已经有 Java 安装任务在跑")
+            return
+        if self.boot_busy or self.py_busy or self.node_busy:
+            self.app.toast("先等当前运行时安装结束")
+            return
+        if not messagebox.askyesno("安装 JDK", "将下载 JDK %s 便携版到数据目录，不需要管理员，也不会改系统 PATH。安装包约 140~205MB，完成后 Maven / Gradle / Java 项目可直接用。继续？" % version, parent=self):
+            return
+        self.java_busy = True
+        self.java_cancel.clear()
+        try:
+            self.java_cancel_btn.configure(state="normal")
+            self.java_install_btn.configure(state="disabled")
+        except Exception:
+            pass
+        self.java_line.configure(text="Java：准备下载 JDK %s…" % version, fg=theme.ACCENT)
+
+        def work(cancel):
+            def progress(stage, pct, text):
+                self.ui(lambda: self.java_progress(stage, pct, text))
+            res = {"ok": False, "text": "安装任务异常结束"}
+            try:
+                res = javaenv.install(version, on_progress=progress, cancel=self.java_cancel)
+            except Exception as e:
+                res = {"ok": False, "text": "安装任务失败：%s" % e}
+            finally:
+                self.ui(lambda: self.java_done(res))
+
+        task = self.app.tasks.spawn("java_install", lambda cancel: work(cancel), exclusive=True)
+        if task is None:
+            self.java_busy = False
+            self.java_cancel_btn.configure(state="disabled")
+            self.java_install_btn.configure(state="normal")
+            self.app.toast("已有 Java 安装任务在跑")
+
+    def java_progress(self, stage, pct, text):
+        try:
+            self.java_line.configure(text="Java：%s · %s%%" % (str(text or stage)[:80], int(pct or 0)), fg=theme.ACCENT if stage in ("download", "install", "done") else theme.DIM)
+        except Exception:
+            pass
+
+    def cancel_java(self):
+        if not self.java_busy:
+            return
+        self.java_cancel.set()
+        self.java_cancel_btn.configure(state="disabled")
+        self.java_line.configure(text="Java：已发出取消请求；当前下载分块结束后停止", fg=theme.DIM)
+
+    def java_done(self, res):
+        self.java_busy = False
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        try:
+            self.java_cancel_btn.configure(state="disabled")
+            self.java_install_btn.configure(state="normal")
+        except Exception:
+            pass
+        text = (res or {}).get("text") or "安装结束"
+        if (res or {}).get("ok"):
+            self.java_line.configure(text=text[:160], fg=theme.ACCENT)
+            self.app.toast(text[:120])
+        elif "已取消" in text:
+            self.java_line.configure(text="Java：已取消安装", fg=theme.DIM)
+        else:
+            self.java_line.configure(text=text[:160], fg=theme.ERR)
+            messagebox.showerror("Java 安装", text, parent=self)
+        self.refresh_java()
 
     def refresh_node(self):
         if getattr(self, "node_busy", False):

@@ -57,6 +57,14 @@ def _command(argv):
     return argv
 
 
+def _wrapper(root, *names):
+    for name in names:
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
 def _item(label, file, manager, argv=None, note=""):
     return {"label": label, "file": file, "manager": manager, "argv": list(argv or []), "note": note}
 
@@ -115,18 +123,25 @@ def detect(root=""):
             items.append(_item(".NET 依赖", net[0], "dotnet", [dotnet, "restore", "--nologo"]))
         else:
             notes.append("%s 需要 .NET SDK；当前未检测到 dotnet" % net[0])
-    mvn = _which("mvn.cmd", "mvn")
+    java = _which("java.exe", "java")
+    mvn_wrapper = _wrapper(root, "mvnw.cmd", "mvnw")
+    mvn = mvn_wrapper or _which("mvn.cmd", "mvn")
     if os.path.isfile(os.path.join(root, "pom.xml")):
-        if mvn:
-            items.append(_item("Maven 依赖", "pom.xml", "maven", [mvn, "-q", "-DskipTests", "dependency:resolve"]))
+        if not java:
+            notes.append("pom.xml 需要 JDK；先 java_install 或 env_bootstrap")
+        elif mvn:
+            items.append(_item("Maven 依赖", "pom.xml", "mvnw" if mvn_wrapper else "maven", [mvn, "-q", "-DskipTests", "dependency:resolve"]))
         else:
-            notes.append("pom.xml 需要 Maven；当前未检测到 mvn")
-    gradle = _which("gradle.bat", "gradle")
+            notes.append("pom.xml 需要 Maven；项目里有 mvnw 会自动用，没有就装 Maven")
+    gradle_wrapper = _wrapper(root, "gradlew.bat", "gradlew")
+    gradle = gradle_wrapper or _which("gradle.bat", "gradle")
     if os.path.isfile(os.path.join(root, "build.gradle")) or os.path.isfile(os.path.join(root, "build.gradle.kts")):
-        if gradle:
-            items.append(_item("Gradle 依赖", "build.gradle", "gradle", [gradle, "dependencies", "--quiet"]))
+        if not java:
+            notes.append("build.gradle 需要 JDK；先 java_install 或 env_bootstrap")
+        elif gradle:
+            items.append(_item("Gradle 依赖", "build.gradle", "gradlew" if gradle_wrapper else "gradle", [gradle, "dependencies", "--quiet"]))
         else:
-            notes.append("build.gradle 需要 Gradle；当前未检测到 gradle")
+            notes.append("build.gradle 需要 Gradle；项目里有 gradlew 会自动用，没有就装 Gradle")
     bundle = _which("bundle.bat", "bundle")
     if os.path.isfile(os.path.join(root, "Gemfile")):
         if bundle:

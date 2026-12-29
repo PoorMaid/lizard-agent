@@ -248,7 +248,7 @@ AI 的话念出来（在线合成，失败自动回退）
 它改文件走 fs_edit（精确替换那几行），确认框里直接把 + / - 的差异画出来，看清再点允许。"""),
     ("env", "15. 环境管理与软件配置", """软件是打包运行的，本机没有 Python 也能直接用。
 设置 → 环境 装的是给你项目、脚本和 AI 任务用的 Python：
-· 顶部「一键补齐缺失」会按检测结果只装缺的 Python / Node.js / Git / Go，已就绪的不动；可点「停止补齐」。
+· 顶部「一键补齐缺失」会按检测结果只装缺的 Python / Node.js / Git / Go / Java，已就绪的不动；可点「停止补齐」。
 · 「重新检测」列出已装版本、路径和来源；「刷新可用版本」从 python.org 取正式版。
 · 选 3.13 / 3.14 或直接输入 3.13.9，点「安装选中版本」；默认用户级静默安装，不要求管理员；官方源下载失败会自动切华为云 / 阿里云镜像。
 · 安装期间可以继续用软件，有下载/安装进度；装完点重新检测就能看到路径。
@@ -256,7 +256,7 @@ AI 的话念出来（在线合成，失败自动回退）
 AI 也能直接操作：
 · config_get 看公开配置或单项，key/Cookie/token 自动打码；config_set 改一项并保存；config_reset 恢复默认。
 · app_action 打开设置、环境、数据目录、日志，刷新界面或弹提示。
-· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；node_list / node_versions / node_install 管 Node；git_list / git_versions / git_install 管 Git；go_list / go_versions / go_install 管 Go；env_status 一次看四项全貌，要一次装齐缺的就用 env_bootstrap。
+· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；node_list / node_versions / node_install 管 Node；git_list / git_versions / git_install 管 Git；go_list / go_versions / go_install 管 Go；java_list / java_versions / java_install 管 Java；env_status 一次看五项全貌，要一次装齐缺的就用 env_bootstrap。
 · 装好后 python_run 能直接运行代码或脚本：code/file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版。
 · 项目依赖：deps_scan 先看 requirements.txt / package.json / go.mod / Cargo.toml / pom.xml / build.gradle / Gemfile / composer.json 会执行什么，deps_install 逐条装；缺运行时先装运行时，不猜包管理器。
 · 改配置和装 Python 会弹确认；拒绝就说明影响，不要绕开。"""),
@@ -419,7 +419,15 @@ MCP 资源
 · 运行体检和「诊断」会显示 Git 版本、路径和来源；如果当前目录不是仓库，Git 工具会明确提示，不会假装成功。
 
 """),
-    ("auto", "26. 技能、规则与钩子", """这三样是把「经验」和「纪律」交给软件记住，不用每次重复交代。
+    ("java", "26. Java / JDK 运行时", """Maven、Gradle 和 Java 项目需要 JDK；干净 Windows 电脑常常只有运行环境，没有 javac。
+· 设置 → 环境 → Java：选 21 / 17 / 25，点「安装 JDK」；默认装 Temurin JDK 21，便携 zip 解压到 %APPDATA%\\LizardAgent\\runtime\\java，不需要管理员，不改系统 PATH。
+· 安装包约 140~205MB；优先 Adoptium 官方 API，GitHub 下载失败会自动切华为云 OpenJDK 21.0.2 镜像，两边都校验大小，官方包校验 SHA256。
+· 装好后自动设置 JAVA_HOME 并把 bin 加到当前软件 PATH；Maven、Gradle、javac、java 直接可用。
+· 项目里有 mvnw / gradlew 时，deps_scan 和 project_check 会优先用项目自带包装器，不再要求全局装 Maven / Gradle。
+· AI 也能直接处理：java_list / java_versions / java_install；卸载删数据目录 runtime/java 对应版本目录即可。
+
+"""),
+    ("auto", "27. 技能、规则与钩子", """这三样是把「经验」和「纪律」交给软件记住，不用每次重复交代。
 
 本地技能（右栏「技能」页 / /skill）
 · 目录：%APPDATA%\\LizardAgent\\skills，一个文件夹一个技能，核心是 SKILL.md。
