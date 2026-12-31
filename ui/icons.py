@@ -19,7 +19,7 @@ def path(name, ext="png"):
 
 
 def photo(name, size=20, master=None):
-    key = (name, int(size))
+    key = (name, int(size), id(master) if master is not None else 0)
     if key in _CACHE:
         return _CACHE[key]
     p = path(name)

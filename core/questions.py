@@ -80,6 +80,24 @@ def normalize_batch(raw):
         spec["_id"] = sid
         spec["_flow"] = bool((s or {}).get("mode") == "flow" or any(o.get("next") for q in spec["questions"] for o in q["options"]))
         out.append(spec)
+    known = set()
+    for spec in out:
+        base = spec.get("_id") or "step"
+        sid = base
+        n = 2
+        while sid in known:
+            sid = "%s-%d" % (base, n)
+            n += 1
+        spec["_id"] = sid
+        known.add(sid)
+    for spec in out:
+        for q in spec.get("questions") or []:
+            multi = bool(q.get("multi"))
+            for o in q.get("options") or []:
+                if multi:
+                    o["next"] = ""
+                elif o.get("next") and o["next"] not in known:
+                    o["next"] = ""
     return out
 
 

@@ -59,7 +59,7 @@ class AskDialog(tk.Toplevel):
         self._auto_job = None
         total = int(spec.get("total") or 0)
         idx = int(spec.get("index") or 0)
-        self.step_note = ("第 %d/%d 张 · " % (idx, total)) if total > 1 else ""
+        self.step_note = ("第 %d/%d 步 · " % (idx, total)) if total > 1 else ""
         self.title(self.step_note + (spec.get("title") or "需要你选一下"))
         try:
             icons.apply(self)
@@ -79,7 +79,10 @@ class AskDialog(tk.Toplevel):
         self.minsize(theme.px(520), theme.px(300))
 
         theme.label(self, self.step_note + (spec.get("title") or "需要你选一下"), "h1", bg=theme.PANEL).pack(anchor="w", padx=theme.px(16), pady=(theme.px(14), theme.px(2)))
-        theme.label(self, "AI 需要你定一下方向。选完它会照着继续做。" + ("还有下一张等着。" if total > 1 and idx < total else ""), "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(16))
+        theme.label(self, "AI 需要你定一下方向。选完它会照着继续做。" + ("还有下一步等着。" if total > 1 and idx < total else ""), "tiny", fg=theme.DIM, bg=theme.PANEL).pack(anchor="w", padx=theme.px(16))
+        trail = str(spec.get("trail") or "").strip()
+        if trail:
+            theme.label(self, "已选：" + trail[:120], "tiny", fg=theme.ACCENT, bg=theme.PANEL, wraplength=theme.px(540), justify="left").pack(anchor="w", padx=theme.px(16), pady=(theme.px(4), 0))
 
         area = theme.frame(self, bg=theme.PANEL)
         area.pack(fill="both", expand=True, padx=theme.px(12), pady=theme.px(8))
@@ -136,7 +139,7 @@ class AskDialog(tk.Toplevel):
         foot = theme.frame(self, bg=theme.PANEL)
         foot.pack(fill="x", padx=theme.px(16), pady=(0, theme.px(14)))
         theme.button(foot, "跳过（让它按默认继续）", lambda: self.done(True), small=True).pack(side="left")
-        self.picked_lbl = theme.label(foot, "还没选（可点整行，也可按数字 1-9）", "tiny", fg=theme.DIM, bg=theme.PANEL, wraplength=theme.px(260), justify="left")
+        self.picked_lbl = theme.label(foot, "还没选（点整行或按数字；单选选完自动继续）", "tiny", fg=theme.DIM, bg=theme.PANEL, wraplength=theme.px(260), justify="left")
         self.picked_lbl.pack(side="left", padx=theme.px(10))
         self.ok_btn = theme.button(foot, "选好了，继续", lambda: self.done(False), kind="primary")
         self.ok_btn.pack(side="right")
@@ -173,7 +176,12 @@ class AskDialog(tk.Toplevel):
         qs = self.spec.get("questions") or []
         if idx < 0 or not qs:
             return ""
-        group = self.options.get(qs[0].get("id")) or []
+        q = qs[0]
+        for item in qs:
+            if self.answers.get(item.get("id")) in (None, "", []):
+                q = item
+                break
+        group = self.options.get(q.get("id")) or []
         if idx < len(group):
             group[idx].click()
             return "break"

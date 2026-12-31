@@ -38,7 +38,7 @@ class Fleet(object):
         except Exception:
             n = 5
         items = engines.chain(self.cfg)
-        return items[:max(1, min(6, n, len(items) or 1))]
+        return items[:max(1, min(5, n, len(items) or 1))]
 
     def _event(self, **kw):
         if self.io.on_event:

@@ -1,6 +1,6 @@
 # 蜥蜴AI Agent
 
-最新版本：v1.15.0（Windows 单文件 exe，GitHub Actions 构建，含 nokeep 工作量证明直连、五站点并行编队、岗位子 AI 与岗位手册、透明图标、单选自动关闭与剧情分支、WinRT OCR、PIL 截屏、离线语音识别、文件检查点回滚、会话全文搜索、工作区文件面板、Python / Node.js / Go / Java / Maven / Gradle 运行时与国内镜像回退）
+最新版本：v1.15.1（Windows 单文件 exe，GitHub Actions 构建，含 nokeep 工作量证明直连、五站点并行编队、岗位子 AI 与岗位手册、透明图标、单选自动关闭与剧情分支、连续分支已选路径、站点分析导出、WinRT OCR、PIL 截屏、离线语音识别、文件检查点回滚、会话全文搜索、工作区文件面板、Python / Node.js / Go / Java / Maven / Gradle 运行时与国内镜像回退）
 
 Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
 

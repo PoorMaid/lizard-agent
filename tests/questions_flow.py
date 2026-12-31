@@ -31,6 +31,17 @@ def main():
     ck("flow.end", questions.next_spec(sets, sets[1], {sets[1]["questions"][0]["id"]: ["缓存"]}, True) is None)
     ck("flow.sequence", questions.next_spec(sets, sets[0], {}, False)["_id"] == "disk")
     ck("flow.multi", questions.normalize({"questions": [{"question": "多选", "multi": True, "options": [{"label": "A"}, {"label": "B"}]}]})["questions"][0]["multi"] is True)
+    bad = questions.normalize_batch({"asks": [
+        {"id": "a", "questions": [{"question": "去哪", "options": [{"label": "坏", "next": "missing"}, {"label": "好", "next": "b"}]}]},
+        {"id": "b", "questions": [{"question": "多选", "multi": True, "options": [{"label": "X", "next": "a"}, {"label": "Y"}]}]},
+    ]})
+    ck("flow.invalid_next", bad[0]["questions"][0]["options"][0]["next"] == "" and bad[0]["questions"][0]["options"][1]["next"] == "b")
+    ck("flow.multi_next", bad[1]["questions"][0]["options"][0]["next"] == "")
+    dup = questions.normalize_batch({"asks": [
+        {"id": "same", "questions": [{"question": "一", "options": [{"label": "A"}, {"label": "B"}]}]},
+        {"id": "same", "questions": [{"question": "二", "options": [{"label": "C"}, {"label": "D"}]}]},
+    ]})
+    ck("flow.unique_id", dup[0]["_id"] == "same" and dup[1]["_id"] == "same-2")
     ck("flow.limit", len(questions.normalize_batch({"asks": [{"title": "t", "questions": [{"question": "q", "options": [{"label": "A"}, {"label": "B"}]}]}] * 12})) == 8)
     guide = questions.guide()
     ck("flow.guide", "next" in guide and "multi" in guide and "最多 8" in guide)

@@ -136,3 +136,16 @@ def render(site):
     if site.provider:
         lines.append("线路：" + site.provider)
     return "\n".join(lines)
+
+
+def _cell(text):
+    return str(text or "").replace("|", "\\|").replace("\n", " ")
+
+
+def analysis():
+    lines = ["# 蜥蜴AI Agent 站点分析", "", summary(), "", "| id | 站点 | 分级 | 首页 | 直连线路 | 功能 | 说明 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    for s in SITES:
+        lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (_cell(s.sid), _cell(s.name), _cell(s.badge), _cell(s.home), _cell(s.provider or "-"), _cell(s.feat or "-"), _cell(s.note)))
+    lines.append("")
+    lines.append("直连站可直接走内置接口；登录站、需浏览器站先登录或抓请求后填网页注入；需梯子的站不保证可直连。")
+    return "\n".join(lines)

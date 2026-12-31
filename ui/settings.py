@@ -268,6 +268,7 @@ class Settings(tk.Toplevel):
         self.site_set_btn.pack(side="left")
         self.site_test_btn = theme.button(brow, "测直连", self.site_test, small=True)
         self.site_test_btn.pack(side="left", padx=theme.px(8))
+        theme.button(brow, "导出分析", self.export_sites, small=True).pack(side="left", padx=theme.px(8))
         theme.label(right, "直连站会按内置接口走；登录站、要浏览器站可先打开站点登录，再把请求填到网页注入。", "tiny", fg=theme.DIM, wraplength=theme.px(420), justify="left").grid(row=6, column=0, sticky="w")
         if sites.SITES:
             self.site_list.selection_set(0)
@@ -322,6 +323,18 @@ class Settings(tk.Toplevel):
         self.on_provider()
         self.nb.select(self.tab_engine)
         self.write_test("已选 " + s.name + " 的直连线路，保存后生效")
+
+    def export_sites(self):
+        from tkinter import filedialog
+        p = filedialog.asksaveasfilename(title="导出站点分析", defaultextension=".md", initialfile="站点分析.md", filetypes=[("Markdown", "*.md"), ("文本", "*.txt")], parent=self)
+        if not p:
+            return
+        try:
+            with open(p, "w", encoding="utf-8-sig", newline="\n") as f:
+                f.write(sites.analysis())
+            self.write_test("站点分析已导出：" + p)
+        except Exception as e:
+            self.write_test("导出失败：" + str(e)[:160])
 
     def site_test(self):
         s = getattr(self, "site_sel", None)

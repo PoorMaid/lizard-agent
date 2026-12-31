@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.15.0"
+VERSION = "1.15.1"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -24,6 +24,11 @@ def selftest(with_ui=False):
             from ui.app import App
             app = App()
             app.update()
+            if not getattr(app, "_app_icon", None):
+                raise RuntimeError("应用图标没有加载，assets/icons/app.png 可能没打进包")
+            from ui import icons as iconlib
+            if not os.path.isfile(iconlib.path("app")) or iconlib.photo("app", 16, app) is None:
+                raise RuntimeError("图标资源缺失或无法读取")
             app.chat.start_assistant()
             app.chat.thinking_start()
             app.update_idletasks()

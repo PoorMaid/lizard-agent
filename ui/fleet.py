@@ -31,7 +31,7 @@ class FleetPanel(tk.Frame):
         self.lead_box.pack(side="left", padx=(theme.px(4), theme.px(10)))
         theme.label(crow, "同时跑", "small", fg=theme.SUB, bg=theme.PANEL).pack(side="left")
         self.max_var = tk.StringVar(value="5")
-        tk.Spinbox(crow, from_=1, to=6, width=4, textvariable=self.max_var, bg=theme.CARD, fg=theme.TEXT, relief="flat", bd=0, highlightthickness=0).pack(side="left", padx=(theme.px(4), theme.px(10)))
+        tk.Spinbox(crow, from_=1, to=5, width=4, textvariable=self.max_var, bg=theme.CARD, fg=theme.TEXT, relief="flat", bd=0, highlightthickness=0).pack(side="left", padx=(theme.px(4), theme.px(10)))
         theme.label(crow, "岗位：侦察 / 资料 / 方案 / 实现 / 反例 / 验收 / 成稿", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(side="left")
         for eid in engines.ORDER:
             p = engines.PRESETS[eid]
@@ -117,7 +117,7 @@ class FleetPanel(tk.Frame):
         fe["engines"] = conf
         fe["lead"] = self.lead_var.get() or "agent123"
         try:
-            fe["max_workers"] = max(1, min(6, int(self.max_var.get() or 5)))
+            fe["max_workers"] = max(1, min(5, int(self.max_var.get() or 5)))
         except Exception:
             fe["max_workers"] = 5
         self.cfg.set("fleet", fe)

@@ -658,6 +658,7 @@ class Agent(object):
             self._asked += 1
             flow = any(s.get("_flow") for s in sets)
             out = []
+            trail = []
             cur = sets[0]
             seen = set()
             tip = 0
@@ -670,12 +671,20 @@ class Agent(object):
                 payload = dict(cur)
                 payload["index"] = len(out) + 1
                 payload["total"] = len(sets)
+                payload["trail"] = " → ".join(trail)
                 try:
                     res = c.ask(payload) or {}
                 except Exception as e:
                     out.append("第 %d 步「%s」没弹出来：%s" % (len(out) + 1, cur["title"], e))
                     break
-                out.append("第 %d 步「%s」\n%s" % (len(out) + 1, cur["title"], questions.render_answers(cur, res.get("answers") or {})))
+                answers = res.get("answers") or {}
+                out.append("第 %d 步「%s」\n%s" % (len(out) + 1, cur["title"], questions.render_answers(cur, answers)))
+                for q in cur.get("questions") or []:
+                    val = answers.get(q.get("id"))
+                    if isinstance(val, list):
+                        trail.extend(str(x) for x in val)
+                    elif val:
+                        trail.append(str(val))
                 if res.get("skipped"):
                     break
                 cur = questions.next_spec(sets, cur, res.get("answers") or {}, flow) if flow else (sets[tip + 1] if tip + 1 < len(sets) else None)

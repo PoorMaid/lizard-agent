@@ -31,6 +31,8 @@ def main():
     text = sites.render(sites.BY_ID["a1"])
     ck("sites.render", "Agent123" in text and "agent123" in text and "直连可用" in text, text)
     ck("sites.tiers", sites.counts().get("direct") == 4 and sites.counts().get("vpn") == 8 and sites.counts().get("login") == 15, sites.counts())
+    doc = sites.analysis()
+    ck("sites.analysis", doc.startswith("# 蜥蜴AI Agent 站点分析") and "| nk |" in doc and len(doc.splitlines()) >= 35, len(doc.splitlines()))
     print("全部通过" if not FAILS else "失败 %d 项" % len(FAILS))
     return 0 if not FAILS else 1
 

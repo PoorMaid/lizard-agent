@@ -205,13 +205,18 @@ def test_loop_ask_batch():
     providers_build = providers.build
     providers.build = lambda cfg: fake
     asked = []
+    payloads = []
 
     class IO2(IO):
         pass
 
     try:
         io = IO2()
-        io.ask = lambda spec: asked.append(spec.get("title")) or {"answers": {spec["questions"][0]["question"]: [spec["questions"][0]["options"][0]["label"]]}}
+        def ask(spec):
+            asked.append(spec.get("title"))
+            payloads.append(dict(spec))
+            return {"answers": {spec["questions"][0]["id"]: [spec["questions"][0]["options"][0]["label"]]}}
+        io.ask = ask
         a = Agent(cfg, history=[], io=io)
         a.run_turn("两个问题")
     finally:
@@ -219,6 +224,7 @@ def test_loop_ask_batch():
     ck("loop.batch_twice", len(asked) == 2, asked)
     ck("loop.batch_number", [q for q in asked if q == "第一组"] and [q for q in asked if q == "第二组"], asked)
     ck("loop.batch_obs", any("连续答完了 2 步" in (m.get("content") or "") for m in fake.sent[-1]))
+    ck("loop.batch_trail", len(payloads) == 2 and payloads[1].get("trail") == "Python", [p.get("trail") for p in payloads])
 
 
 def test_loop_ask_each_turn():
@@ -234,7 +240,11 @@ def test_loop_ask_each_turn():
     asked = []
     try:
         io = IO()
-        io.ask = lambda spec: asked.append(spec.get("title")) or {"answers": {spec["questions"][0]["question"]: [spec["questions"][0]["options"][0]["label"]]}}
+        def ask(spec):
+            asked.append(spec.get("title"))
+            payloads.append(dict(spec))
+            return {"answers": {spec["questions"][0]["id"]: [spec["questions"][0]["options"][0]["label"]]}}
+        io.ask = ask
         a = Agent(cfg, history=[], io=io)
         a.run_turn("清理一下")
         a.run_turn("再清理一下")
