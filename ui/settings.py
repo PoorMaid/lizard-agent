@@ -8,7 +8,7 @@ from tkinter import ttk, messagebox
 from core import appcontrol, buildtools, engines, gitenv, goenv, javaenv, nodeenv, providers, pythonenv, sites
 from core.config import ROOT
 from core.memory import MEM
-from . import theme
+from . import theme, icons
 
 
 def field(parent, label, row, value="", width=46, secret=False):
@@ -32,6 +32,10 @@ class Settings(tk.Toplevel):
         self.app = app
         self.cfg = app.cfg
         self.title("设置")
+        try:
+            icons.apply(self)
+        except Exception:
+            pass
         self.configure(bg=theme.PANEL)
         self.geometry("%dx%d" % (theme.px(820), theme.px(740)))
         self.minsize(theme.px(700), theme.px(560))
@@ -81,9 +85,9 @@ class Settings(tk.Toplevel):
         row = theme.frame(p)
         row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(theme.px(8), theme.px(4)))
         theme.label(row, "线路", "h2").pack(side="left", padx=(0, theme.px(10)))
-        for key, txt in (("agent123", "Agent123"), ("chagpt", "chagpt.ai"), ("gptme", "gpt.me"), ("pollinations", "Pollinations"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
+        for key, txt in (("agent123", "Agent123"), ("nokeep", "nokeep"), ("chagpt", "chagpt.ai"), ("gptme", "gpt.me"), ("pollinations", "Pollinations"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
             tk.Radiobutton(row, text=txt, value=key, variable=self.pvar, command=self.on_provider, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0).pack(side="left", padx=(0, theme.px(8)))
-        theme.label(p, "Agent123 / chagpt / gpt.me / Pollinations 为免登录直连；站点库可看安卓端同源 31 个站点的实测状态，登录站可填网页注入。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
+        theme.label(p, "Agent123 / nokeep / chagpt / gpt.me / Pollinations 为免登录直连；nokeep 会自动解 PBKDF2 工作量证明并带 x-freeguard 重试，站点库可看 31 个站点的实测状态。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
         self.model_e = field(p, "模型", 2, self.cfg.get("model"))
         theme.button(p, "拉列表", self.fetch_models, small=True).grid(row=2, column=2, sticky="w")
         theme.label(p, "温度", "small", fg=theme.SUB).grid(row=3, column=0, sticky="w", pady=theme.px(5))
@@ -110,7 +114,7 @@ class Settings(tk.Toplevel):
         state = "normal" if key == "custom" else "disabled"
         for e in (self.base_e, self.key_e, self.cmodel_e):
             e.configure(state=state)
-        presets = {"agent123": "auto", "pollinations": "openai-fast", "gptme": "gpt-6-1-terra", "chagpt": ""}
+        presets = {"agent123": "auto", "nokeep": "auto", "pollinations": "openai-fast", "gptme": "gpt-6-1-terra", "chagpt": ""}
         cur = (self.model_e.get() or "").strip()
         known = ("", "auto", "openai-fast", "gpt-6-1-terra")
         if key in presets and (not cur or cur in known):
@@ -135,6 +139,9 @@ class Settings(tk.Toplevel):
             rows = []
             if isinstance(prov, providers.Codenews):
                 self.ui(lambda: self.write_test("Agent123 由站点自动分配模型，模型填 auto 即可；不用拉列表"))
+                return
+            if isinstance(prov, providers.Nokeep):
+                self.ui(lambda: self.write_test("nokeep 由站点自动分配模型，模型填 auto 即可；首次会先解 PBKDF2 题再出 SSE"))
                 return
             if isinstance(prov, providers.Pollinations):
                 rows = prov.models(cfg)

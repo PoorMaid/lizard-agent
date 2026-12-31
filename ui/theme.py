@@ -65,7 +65,7 @@ def text_widget(parent, height=10, wrap="word", mono=False, bg=PANEL, fg=TEXT):
     return tk.Text(parent, height=height, wrap=wrap, bg=bg, fg=fg, insertbackground=ACCENT, selectbackground="#2c4a63", relief="flat", bd=0, highlightthickness=0, padx=px(10), pady=px(8), font=FONTS["mono"] if mono else FONTS["body"], spacing1=px(2), spacing3=px(2))
 
 
-def button(parent, text, cmd, kind="ghost", width=None, small=False):
+def button(parent, text, cmd, kind="ghost", width=None, small=False, icon=None):
     bg, fg, active = CARD, TEXT, PANEL2
     if kind == "primary":
         bg, fg, active = ACCENT, "#07130c", "#2bb76a"
@@ -74,6 +74,15 @@ def button(parent, text, cmd, kind="ghost", width=None, small=False):
     b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, activebackground=active, activeforeground=fg, relief="flat", bd=0, highlightthickness=0, cursor="hand2", padx=px(10) if small else px(14), pady=px(4) if small else px(7), font=FONTS["small"] if small else FONTS["body"])
     if width:
         b.configure(width=width)
+    if icon:
+        try:
+            from . import icons
+            ph = icons.photo(icon, 15 if small else 17, parent)
+            if ph is not None:
+                b.configure(image=ph, compound="left")
+                b._icon = ph
+        except Exception:
+            pass
     b.bind("<Enter>", lambda e: b.configure(bg=active))
     b.bind("<Leave>", lambda e: b.configure(bg=bg))
     return b

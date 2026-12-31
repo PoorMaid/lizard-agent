@@ -10,7 +10,7 @@ if (-not (Test-Path ".venv")) {
 & ".\.venv\Scripts\python.exe" -m pip install -q requests pillow pyinstaller
 & ".\.venv\Scripts\python.exe" -m pip install -q winsdk
 
-& ".\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed --name "蜥蜴AI-Agent" --add-data "ui;ui" --add-data "core;core" lizard_agent.py
+& ".\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed --name "蜥蜴AI-Agent" --add-data "ui;ui" --add-data "core;core" --add-data "assets;assets" --icon "assets/icons/app.ico" lizard_agent.py
 
 if (Test-Path "dist\蜥蜴AI-Agent.exe") {
     $f = Get-Item "dist\蜥蜴AI-Agent.exe"

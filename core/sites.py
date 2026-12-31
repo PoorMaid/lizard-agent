@@ -13,6 +13,7 @@ DIRECT = {
     "a1": "agent123",
     "cg": "chagpt",
     "gm": "gptme",
+    "nk": "nokeep",
 }
 
 
@@ -71,7 +72,7 @@ SITES = (
     Site("xh", "讯飞星火", "https://xinghuo.xfyun.cn/", "login", "要登录；首页先点立即对话", "深度思考 / 联网"),
     Site("st", "商量", "https://chat.sensetime.com/", "login", "要登录；按商量对话页档案走", "深度思考 / 联网"),
     Site("zd", "知乎直答", "https://zhida.zhihu.com/", "login", "要登录；会跳知乎登录页", "深度思考 / 联网"),
-    Site("nk", "nokeep 免登录", "https://nokeep.ai/chat?lang=zh", "blocked", "接口返回 403：Requests must come from the nokeep app，桌面直连不通", "添加到消息 / 语音输入"),
+    Site("nk", "nokeep 免登录", "https://nokeep.ai/chat?lang=zh", "direct", "服务端先回 402 并下发 PBKDF2/SHA-256 工作量证明；解出 nonce+counter 后带 x-freeguard 重试，/api/chat 直接出 SSE", "角色对话 / 记忆 / 搜索 / 图片与视频 / 语音"),
     Site("yw", "阶跃跃问", "https://yuewen.cn/", "blocked", "官网 502，站点自身服务挂了", "深度思考 / 联网"),
     Site("qk", "夸克", "https://quark.sm.cn/", "search", "搜索站，没有对话输入框", "搜索"),
     Site("gpt", "ChatGPT", "https://chatgpt.com/", "vpn", "国内直连不通，要梯子", "深度思考 / 联网搜索"),

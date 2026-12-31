@@ -26,7 +26,7 @@ from core.memory import MEM
 from core import policy as policy
 from core.runner import Runner
 from core.tasks import TaskManager
-from . import theme
+from . import theme, icons
 from .approve import ApproveDialog
 from .ask import AskDialog
 from .chat import ChatView, Composer
@@ -91,6 +91,7 @@ class App(tk.Tk):
         theme.init_scale(self)
         style_ttk(self)
         self.title("蜥蜴AI Agent")
+        icons.apply(self)
         self.configure(bg=theme.BG)
         geo = self.cfg.get("window") or "1280x800"
         try:
@@ -138,21 +139,27 @@ class App(tk.Tk):
         head.pack(fill="x")
         brand = theme.frame(head, bg=theme.PANEL)
         brand.pack(side="left", padx=theme.px(14), pady=theme.px(10))
-        dot = tk.Canvas(brand, width=theme.px(10), height=theme.px(10), bg=theme.PANEL, highlightthickness=0)
-        dot.create_oval(0, 0, theme.px(10), theme.px(10), fill=theme.ACCENT, outline="")
-        dot.pack(side="left", padx=(0, theme.px(8)))
+        logo = icons.photo("app", 30, brand)
+        if logo is not None:
+            mark = tk.Label(brand, image=logo, bg=theme.PANEL, bd=0)
+            mark.image = logo
+            mark.pack(side="left", padx=(0, theme.px(8)))
+        else:
+            dot = tk.Canvas(brand, width=theme.px(10), height=theme.px(10), bg=theme.PANEL, highlightthickness=0)
+            dot.create_oval(0, 0, theme.px(10), theme.px(10), fill=theme.ACCENT, outline="")
+            dot.pack(side="left", padx=(0, theme.px(8)))
         theme.label(brand, "蜥蜴AI Agent", "h2", bg=theme.PANEL).pack(side="left")
         theme.label(brand, "  本地桌面智能体 · 免登录", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(side="left")
         right = theme.frame(head, bg=theme.PANEL)
         right.pack(side="right", padx=theme.px(14))
-        theme.button(right, "站点", lambda: self.open_settings("站点库"), small=True).pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "站点", lambda: self.open_settings("站点库"), small=True, icon="sites").pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "网页", self.open_web_test, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "组件", self.open_components, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "侧栏", self.toggle_inspector, small=True).pack(side="right", padx=(theme.px(6), 0))
-        theme.button(right, "设置", self.open_settings, small=True).pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "设置", self.open_settings, small=True, icon="settings").pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "环境", self.open_env, small=True).pack(side="right", padx=(theme.px(6), 0))
-        theme.button(right, "教程", self.open_tutorial, small=True).pack(side="right", padx=(theme.px(6), 0))
-        theme.button(right, "新会话", self.new_session, small=True).pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "教程", self.open_tutorial, small=True, icon="tutorial").pack(side="right", padx=(theme.px(6), 0))
+        theme.button(right, "新会话", self.new_session, small=True, icon="chat").pack(side="right", padx=(theme.px(6), 0))
         self.prov_lbl = theme.label(right, "", "tiny", fg=theme.SUB, bg=theme.PANEL)
         self.prov_lbl.pack(side="right", padx=theme.px(10))
         theme.separator(self).pack(fill="x")
@@ -212,21 +219,21 @@ class App(tk.Tk):
         self.comp_panel = ComponentsPanel(self.nb.body, self)
         self.fleet_panel = FleetPanel(self.nb.body, self)
         self.voice_panel = VoicePanel(self.nb.body, self)
-        self.nb.add(self.steps, "步骤")
-        self.nb.add(self.file_panel, "文件")
-        self.nb.add(self.plan_panel, "计划")
-        self.nb.add(self.sched_panel, "定时")
-        self.nb.add(self.work, "工作流")
-        self.nb.add(self.fleet_panel, "编队")
-        self.nb.add(self.voice_panel, "语音")
-        self.nb.add(self.ext_panel, "扩展")
-        self.nb.add(self.skill_panel, "技能")
-        self.nb.add(self.rules_panel, "规则")
-        self.nb.add(self.cp_panel, "检查点")
-        self.nb.add(self.logs, "日志")
-        self.nb.add(self.mem, "记忆")
-        self.nb.add(self.diag_panel, "诊断")
-        self.nb.add(self.comp_panel, "组件")
+        self.nb.add(self.steps, "步骤", icon="chat")
+        self.nb.add(self.file_panel, "文件", icon="files")
+        self.nb.add(self.plan_panel, "计划", icon="rules")
+        self.nb.add(self.sched_panel, "定时", icon="settings")
+        self.nb.add(self.work, "工作流", icon="fleet")
+        self.nb.add(self.fleet_panel, "编队", icon="fleet")
+        self.nb.add(self.voice_panel, "语音", icon="mic")
+        self.nb.add(self.ext_panel, "扩展", icon="sites")
+        self.nb.add(self.skill_panel, "技能", icon="settings")
+        self.nb.add(self.rules_panel, "规则", icon="rules")
+        self.nb.add(self.cp_panel, "检查点", icon="files")
+        self.nb.add(self.logs, "日志", icon="files")
+        self.nb.add(self.mem, "记忆", icon="memory")
+        self.nb.add(self.diag_panel, "诊断", icon="rules")
+        self.nb.add(self.comp_panel, "组件", icon="settings")
         center.pack(side="left", fill="both", expand=True)
 
         self.status = theme.frame(self, bg=theme.PANEL2)

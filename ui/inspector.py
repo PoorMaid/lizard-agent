@@ -17,12 +17,21 @@ class Inspector(tk.Frame):
         self.body = theme.frame(self, bg=theme.PANEL)
         self.body.pack(fill="both", expand=True, padx=theme.px(4), pady=(0, theme.px(6)))
 
-    def add(self, widget, text=""):
+    def add(self, widget, text="", icon=None):
         name = text or getattr(widget, "page_name", "") or widget.__class__.__name__
         widget.page_name = name
         widget.pack_forget()
         self.pages.append((name, widget))
         btn = tk.Button(self.nav, text=name, command=lambda w=widget: self.show(w), bg=theme.CARD, fg=theme.SUB, activebackground=theme.PANEL2, activeforeground=theme.TEXT, relief="flat", bd=0, highlightthickness=0, cursor="hand2", font=theme.FONTS["tiny"], padx=theme.px(2), pady=theme.px(3))
+        if icon:
+            try:
+                from . import icons
+                ph = icons.photo(icon, 13, self.nav)
+                if ph is not None:
+                    btn.configure(image=ph, compound="left")
+                    btn._icon = ph
+            except Exception:
+                pass
         btn.grid(row=len(self.pages) // 5, column=len(self.pages) % 5, sticky="ew", padx=theme.px(1), pady=theme.px(1))
         btn.bind("<Enter>", lambda e, b=btn: b.configure(bg=theme.PANEL2) if self.current is not widget else None)
         btn.bind("<Leave>", lambda e, b=btn: b.configure(bg=theme.CARD) if self.current is not widget else None)

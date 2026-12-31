@@ -1238,7 +1238,7 @@ TOOLS = {
     "img_gen": {"desc": "按文字描述生成图片并保存，参数 prompt, width, height, name", "risky": False, "fn": img_gen, "args": "prompt, width, height, name"},
     "asr_file": {"desc": "把音频文件转成文字，参数 path（mp3/wav）", "risky": False, "fn": asr_file, "args": "path"},
     "ask_user": {"desc": "需要用户做选择时主动弹窗，不要先长篇解释或把选项写正文；清理/删除/覆盖/范围不明/两种做法差别大且用户没选时，必须先调用。参数 title, questions[{question, options[{label, desc}], multi}]", "risky": False, "fn": None, "special": True, "args": "title, questions"},
-    "ask_batch": {"desc": "一次发多张选择题，弹窗一个个依次弹（用户答完第一张自动弹第二张），参数 asks[{title, questions[...]}]，最多 4 组；asks 每一项是一组问题，不是选项", "risky": False, "fn": None, "special": True, "args": "asks"},
+    "ask_batch": {"desc": "一次发多张选择题，按顺序弹；支持多选（multi:true）和剧情式分支（每步 id + 选项 next 指向下一步），最多 8 步；参数 asks[{id,title,questions[...]}]", "risky": False, "fn": None, "special": True, "args": "asks"},
     "mcp_resources": {"desc": "列出某台 MCP 服务暴露的资源（文档、数据），先看它再读", "risky": False, "fn": mcp_resources, "args": "server"},
     "mcp_read_resource": {"desc": "按 uri 读 MCP 服务的一个资源，返回内容", "risky": False, "fn": mcp_read_resource, "args": "uri, server"},
     "project_check": {"desc": "跑项目校验（测试/静态检查）。设置里有命令就优先用，没有就自动识别 Python/Node/Go/Rust/Java/.NET 并选命令；会解析失败文件和行号，按结果改到全绿", "risky": False, "fn": project_check, "args": "command, timeout"},
@@ -1330,6 +1330,11 @@ def tool_doc(cfg=None):
     for n in ("ask_user", "ask_batch", "plan_set", "flow_run"):
         m = TOOLS.get(n) or {}
         rows.append("- %s(%s)：%s" % (n, m.get("args"), m.get("desc")))
+    try:
+        from . import questions as _questions
+        rows.append(_questions.guide())
+    except Exception:
+        pass
     doc = capabilities.doc()
     if doc:
         rows.append("全局能力（直接调用，界面类会真去操作窗口）：")

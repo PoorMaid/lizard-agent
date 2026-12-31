@@ -52,7 +52,8 @@ class Runner(object):
         self.usage = {"calls": 0, "fails": 0, "retries": 0, "prompt_chars": 0, "reply_chars": 0, "seconds": 0.0}
 
     def call(self, provider, messages, on_delta=None, cancel=None, on_retry=None, opts=None):
-        retries = self.cfg.get_int("retries", 2, 0, 6)
+        conf = opts or self.cfg
+        retries = conf.get_int("retries", 2, 0, 6)
         attempt = 0
         last = None
         while attempt <= retries:

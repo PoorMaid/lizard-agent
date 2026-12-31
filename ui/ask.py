@@ -1,7 +1,5 @@
 import tkinter as tk
-from tkinter import messagebox
-
-from . import theme
+from . import theme, icons
 
 
 class Option(tk.Frame):
@@ -57,10 +55,16 @@ class AskDialog(tk.Toplevel):
         self.on_done = on_done
         self.answers = {}
         self.options = {}
+        self._closed = False
+        self._auto_job = None
         total = int(spec.get("total") or 0)
         idx = int(spec.get("index") or 0)
         self.step_note = ("第 %d/%d 张 · " % (idx, total)) if total > 1 else ""
         self.title(self.step_note + (spec.get("title") or "需要你选一下"))
+        try:
+            icons.apply(self)
+        except Exception:
+            pass
         self.configure(bg=theme.PANEL)
         self.transient(master)
         w = theme.px(600)
@@ -134,7 +138,8 @@ class AskDialog(tk.Toplevel):
         theme.button(foot, "跳过（让它按默认继续）", lambda: self.done(True), small=True).pack(side="left")
         self.picked_lbl = theme.label(foot, "还没选（可点整行，也可按数字 1-9）", "tiny", fg=theme.DIM, bg=theme.PANEL, wraplength=theme.px(260), justify="left")
         self.picked_lbl.pack(side="left", padx=theme.px(10))
-        theme.button(foot, "就按这个做", lambda: self.done(False), kind="primary").pack(side="right")
+        self.ok_btn = theme.button(foot, "选好了，继续", lambda: self.done(False), kind="primary")
+        self.ok_btn.pack(side="right")
         self.bind("<Escape>", lambda e: self.done(True))
         self.bind("<Return>", lambda e: self.done(False))
         self.bind("<Key>", self._hotkey)
@@ -181,6 +186,7 @@ class AskDialog(tk.Toplevel):
                 row.set_picked(row.label == label)
             self.answers[qid] = label
             self.note()
+            self._maybe_auto()
             return
         if on and group and group[0].multi:
             cur = self.answers.get(qid) or []
@@ -193,6 +199,18 @@ class AskDialog(tk.Toplevel):
             cur = [x for x in (self.answers.get(qid) or []) if x != label]
             self.answers[qid] = cur
             self.note()
+
+    def _maybe_auto(self):
+        qs = self.spec.get("questions") or []
+        if not qs:
+            return
+        for q in qs:
+            if q.get("multi"):
+                return
+            if self.answers.get(q.get("id")) in (None, "", []):
+                return
+        if self._auto_job is None:
+            self._auto_job = self.after(140, lambda: self.done(False))
 
     def note(self):
         parts = []
@@ -210,13 +228,30 @@ class AskDialog(tk.Toplevel):
             pass
 
     def done(self, skipped):
-        if not skipped and not self.answers:
-            messagebox.showinfo("还没选", "先点一个选项，或点左下角「跳过」让它按默认继续。", parent=self)
+        if self._closed:
             return
+        if not skipped:
+            missing = [q for q in (self.spec.get("questions") or []) if self.answers.get(q.get("id")) in (None, "", [])]
+            if missing:
+                try:
+                    self.picked_lbl.configure(text="还有 %d 个没选：先选完，或点左下角「跳过」让它按默认继续。" % len(missing), fg=theme.WARN)
+                except Exception:
+                    pass
+                return
+        self._closed = True
+        if self._auto_job is not None:
+            try:
+                self.after_cancel(self._auto_job)
+            except Exception:
+                pass
+            self._auto_job = None
         try:
             self.grab_release()
         except Exception:
             pass
         res = {"answers": dict(self.answers), "skipped": bool(skipped and not self.answers)}
-        self.destroy()
+        try:
+            self.destroy()
+        except Exception:
+            pass
         self.on_done(res)

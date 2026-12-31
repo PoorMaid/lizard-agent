@@ -600,7 +600,7 @@ class Composer(tk.Frame):
         self.text.bind("<Control-v>", self.paste_image)
         right = theme.frame(box, bg=theme.PANEL2)
         right.pack(side="right", fill="y", padx=(0, theme.px(8)), pady=theme.px(8))
-        self.send_btn = theme.button(right, "发送", self.send_now, kind="primary")
+        self.send_btn = theme.button(right, "发送", self.send_now, kind="primary", icon="send")
         self.send_btn.pack(fill="x")
         self.stop_btn = theme.button(right, "停止", self.stop_now, kind="danger", small=True)
         self.stop_btn.pack(fill="x", pady=(theme.px(6), 0))
@@ -608,8 +608,8 @@ class Composer(tk.Frame):
         bar.pack(fill="x", padx=theme.px(12), pady=(0, theme.px(8)))
         row1 = theme.frame(bar, bg=theme.PANEL)
         row1.pack(fill="x")
-        theme.button(row1, "＋ 文件", self.pick_files, small=True).pack(side="left")
-        theme.button(row1, "＋ 图片", self.pick_images, small=True).pack(side="left", padx=(theme.px(6), 0))
+        theme.button(row1, "＋ 文件", self.pick_files, small=True, icon="attach").pack(side="left")
+        theme.button(row1, "＋ 图片", self.pick_images, small=True, icon="attach").pack(side="left", padx=(theme.px(6), 0))
         theme.button(row1, "读屏幕", self.quick_screen, small=True).pack(side="left", padx=(theme.px(6), 0))
         self.retry_btn = theme.button(row1, "重试上次", self.retry_last, small=True)
         self.retry_btn.pack(side="left", padx=(theme.px(6), 0))
@@ -623,7 +623,7 @@ class Composer(tk.Frame):
         self.perm_btn.pack(side="left", padx=(theme.px(6), 0))
         self.plan_btn = theme.button(row2, self._plan_text(), self.plan_now, small=True)
         self.plan_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.mic_btn = theme.button(row2, "🎤 语音", self.mic_now, small=True)
+        self.mic_btn = theme.button(row2, "语音", self.mic_now, small=True, icon="mic")
         self.mic_btn.pack(side="left", padx=(theme.px(6), 0))
         self.read_btn = theme.button(row2, self._read_text(), self.read_now, small=True)
         self.read_btn.pack(side="left", padx=(theme.px(6), 0))
@@ -767,9 +767,9 @@ class Composer(tk.Frame):
 
     def set_mic(self, on, sec=None):
         if on:
-            self.mic_btn.configure(text="🎤 停止录音" + (" %ds" % sec if sec is not None else ""))
+            self.mic_btn.configure(text="停止录音" + (" %ds" % sec if sec is not None else ""))
         else:
-            self.mic_btn.configure(text="🎤 语音")
+            self.mic_btn.configure(text="语音")
 
     def append_voice(self, text):
         cur = self.text.get("1.0", "end").strip()

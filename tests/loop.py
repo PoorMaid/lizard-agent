@@ -218,7 +218,7 @@ def test_loop_ask_batch():
         providers.build = providers_build
     ck("loop.batch_twice", len(asked) == 2, asked)
     ck("loop.batch_number", [q for q in asked if q == "第一组"] and [q for q in asked if q == "第二组"], asked)
-    ck("loop.batch_obs", any("连续答完了 2 组" in (m.get("content") or "") for m in fake.sent[-1]))
+    ck("loop.batch_obs", any("连续答完了 2 步" in (m.get("content") or "") for m in fake.sent[-1]))
 
 
 def test_loop_ask_each_turn():

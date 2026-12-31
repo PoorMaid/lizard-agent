@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -34,30 +35,43 @@ def main():
     if len(rows) != 2:
         print("选项数量错误")
         return 1
-    rows[0].desc.event_generate("<Button-1>", x=2, y=2)
-    root.update()
-    if dialog.answers.get(spec["questions"][0]["id"]) != "甲":
-        print("点击说明文字没有写入答案：%r" % dialog.answers)
-        return 1
     rows[1].click()
-    root.update()
-    if dialog.answers.get(spec["questions"][0]["id"]) != "乙":
-        print("点击没有写入答案：%r" % dialog.answers)
-        return 1
-    if rows[1].marker.cget("text") != "●":
-        print("选中标记没有更新")
-        return 1
-    dialog.event_generate("<Key>", keysym="1")
-    root.update()
-    if dialog.answers.get(spec["questions"][0]["id"]) != "甲":
-        print("数字键没有写入答案：%r" % dialog.answers)
-        return 1
-    rows[1].click()
-    root.update()
-    dialog.done(False)
-    root.update()
+    for _ in range(30):
+        root.update()
+        time.sleep(0.02)
+        if not dialog.winfo_exists():
+            break
     if result.get("answers", {}).get(spec["questions"][0]["id"]) != "乙" or result.get("skipped"):
-        print("提交结果错误：%r" % result)
+        print("单选没有自动关闭或结果错误：%r" % result)
+        return 1
+    if dialog.winfo_exists():
+        print("单选后弹窗没有自动关闭")
+        return 1
+    spec2 = questions.normalize({"title": "多选", "questions": [{"question": "选哪些", "multi": True, "options": [{"label": "A"}, {"label": "B"}]}]})
+    result2 = {}
+    dialog2 = ask.AskDialog(root, spec2, lambda res: (result2.update(res), root.quit()))
+    root.update()
+    rows2 = dialog2.options[spec2["questions"][0]["id"]]
+    rows2[0].click()
+    rows2[1].click()
+    root.update()
+    if dialog2.winfo_exists() is False:
+        print("多选不应自动关闭")
+        return 1
+    if result2:
+        print("多选未确认就回传了")
+        return 1
+    dialog2.ok_btn.invoke()
+    for _ in range(30):
+        root.update()
+        time.sleep(0.02)
+        if not dialog2.winfo_exists():
+            break
+    if result2.get("answers", {}).get(spec2["questions"][0]["id"]) != ["A", "B"]:
+        print("多选结果错误：%r" % result2)
+        return 1
+    if dialog2.winfo_exists():
+        print("多选确认后弹窗没有关闭")
         return 1
     root.destroy()
     print("ui_ask ok")

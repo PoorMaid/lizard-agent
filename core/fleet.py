@@ -1,14 +1,10 @@
-import json
-import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import engines, errors, prompts, providers
+from . import engines, providers, squad
 from .logs import LOG
 from .runner import Cancel, limit_text
-
-BAD_ROLES = ("", "worker", "assistant", "助手")
 
 
 class FleetIO(object):
@@ -38,11 +34,11 @@ class Fleet(object):
     def workers(self):
         fe = self.cfg.get("fleet") or {}
         try:
-            n = int(fe.get("max_workers") or 3)
+            n = int(fe.get("max_workers") or 5)
         except Exception:
-            n = 3
+            n = 5
         items = engines.chain(self.cfg)
-        return items[:max(1, min(n, len(items) or 1))]
+        return items[:max(1, min(6, n, len(items) or 1))]
 
     def _event(self, **kw):
         if self.io.on_event:
@@ -53,6 +49,10 @@ class Fleet(object):
                 self.io.on_step({"kind": "note", "title": "主脑规划 %d 路" % len(kw.get("steps") or []), "detail": "；".join("%s → %s" % (s.get("role"), s.get("goal")) for s in (kw.get("steps") or []))[:900], "ok": True})
             elif kind == "worker_start":
                 self.io.on_step({"kind": "llm", "title": "第 %s 路 · %s" % (kw.get("tag"), kw.get("role")), "detail": "engine=%s model=%s" % (kw.get("engine"), kw.get("model") or "-"), "ok": True})
+            elif kind == "worker_probe":
+                self.io.on_step({"kind": "tool", "title": "%s 第 %s 路 %s" % ("▸" if kw.get("tool") else "·", kw.get("tag"), kw.get("role")), "detail": ("%s %s" % (kw.get("tool") or "", kw.get("text") or ""))[:600], "ok": True})
+            elif kind == "worker_failover":
+                self.io.on_step({"kind": "note", "title": "第 %s 路 %s 换线" % (kw.get("tag"), kw.get("engine")), "detail": (kw.get("err") or "")[:300], "ok": False})
             elif kind == "worker_done":
                 ok = kw.get("ok")
                 self.io.on_step({"kind": "tool", "title": "%s 第 %s 路 %s · %.1fs" % ("✓" if ok else "✗", kw.get("tag"), kw.get("role"), kw.get("sec") or 0), "detail": (kw.get("err") or (kw.get("text") or ""))[:600], "ok": bool(ok)})
@@ -137,58 +137,28 @@ class Fleet(object):
         raise last or providers.ProviderError("没有可用引擎", 0, False)
 
     def _best(self):
-        for w in engines.chain(self.cfg):
+        ch = engines.chain(self.cfg)
+        lead = str((self.cfg.get("fleet") or {}).get("lead") or "agent123")
+        for w in ch:
+            if w["id"] == lead and not self._cooling(w["id"]):
+                return w
+        for w in ch:
             if not self._cooling(w["id"]):
                 return w
-        ch = engines.chain(self.cfg)
         return ch[0] if ch else {"id": "agent123", "model": "auto"}
 
     def _plan(self, task, ws):
         n = len(ws)
-        msgs = [{"role": "system", "content": prompts.fleet_plan(n)}, {"role": "user", "content": task[:4000]}]
+        head = self._best()
+        msgs = [{"role": "system", "content": squad.plan_prompt(n, ws, engines.label_of(head["id"]))}, {"role": "user", "content": task[:5000]}]
         steps = []
         try:
-            head = self._best()
             res = self._ask(head["id"], head["model"], msgs, tag="plan")
-            steps = self._parse_plan(res.text)
+            steps = squad.parse_plan(res.text, n)
         except Exception as e:
             LOG.warn("fleet", "规划失败，用默认切分：%s" % e)
-        if not steps:
-            steps = self._fallback_plan(n)
-        while len(steps) < n:
-            steps.append({"role": "补充", "goal": "补齐前面的遗漏点，给出还没覆盖到的关键信息"})
-        return steps[:n]
-
-    def _parse_plan(self, text):
-        if not text:
-            return []
-        m = re.search(r"\{[\s\S]*\}", text)
-        if not m:
-            return []
-        try:
-            obj = json.loads(m.group(0))
-        except Exception:
-            return []
-        raw = obj.get("steps") if isinstance(obj, dict) else obj
-        out = []
-        for s in raw or []:
-            if not isinstance(s, dict):
-                continue
-            role = str(s.get("role") or "").strip()[:12]
-            goal = str(s.get("goal") or s.get("task") or "").strip()[:200]
-            if not goal:
-                continue
-            out.append({"role": role or "执行", "goal": goal})
-        return out
-
-    def _fallback_plan(self, n):
-        base = [
-            {"role": "调研", "goal": "把这件事的关键事实、现状和必要背景讲清楚"},
-            {"role": "方案", "goal": "给出最可行的一到两条落地方案，含具体步骤"},
-            {"role": "校验", "goal": "列出风险、易错点、反例和验收标准"},
-            {"role": "补充", "goal": "补充被忽略的角度和更省事的替代做法"},
-        ]
-        return base[:max(1, n)]
+            steps = squad.parse_plan("", n)
+        return squad.assign(steps, ws)[:n]
 
     def run(self, task, attachments=None):
         text = task or ""
@@ -208,33 +178,36 @@ class Fleet(object):
                 self.io.on_error("编队里没有启用的引擎，去「编队」页勾选至少一个")
             return
         steps = self._plan(text, ws)
-        self._event(kind="plan", steps=steps)
+        self._event(kind="plan", steps=steps, lead=engines.label_of(self._best()["id"]))
         results = [None] * len(steps)
 
         def one(i, step):
-            w = ws[i % len(ws)]
             tag = str(i + 1)
-            buf = {"t": ""}
+            prof = squad.profile_of(step.get("role_id") or step.get("role"))
+            want = str(step.get("engine") or ws[i % len(ws)]["id"])
+            order = [w for w in ws if w["id"] == want] + [w for w in ws if w["id"] != want]
             if self.cancel.is_set():
                 return
-            self._event(kind="worker_start", tag=tag, role=step["role"], goal=step["goal"], engine=w["id"], model=w["model"])
-
-            def delta(p):
-                buf["t"] += p
-                if len(buf["t"]) > 6000:
-                    return
-                self._event(kind="worker_delta", tag=tag, text=p)
-
-            msgs = [{"role": "system", "content": prompts.fleet_work(step["role"], step["goal"], text[:6000])}]
+            self._event(kind="worker_start", tag=tag, role=step["role"], goal=step["goal"], engine=want, model=(order[0] if order else {}).get("model"), profile=prof["id"], tools=list(prof["tools"]))
             t0 = time.time()
-            try:
-                res, used = self._call_with_failover(w, msgs, on_delta=delta, tag=tag)
-                body = (res.text or buf["t"]).strip()
-                results[i] = {"role": step["role"], "goal": step["goal"], "engine": used["id"], "text": body}
-                self._event(kind="worker_done", tag=tag, role=step["role"], ok=bool(body), sec=round(time.time() - t0, 1), text=body[:800], engine=used["id"], err="" if body else "空回复")
-            except Exception as e:
-                results[i] = {"role": step["role"], "goal": step["goal"], "engine": w["id"], "text": ""}
-                self._event(kind="worker_done", tag=tag, role=step["role"], ok=False, sec=round(time.time() - t0, 1), text="", engine=w["id"], err=str(e)[:200])
+            last = None
+            for used in order:
+                if self.cancel.is_set():
+                    return
+                try:
+                    res = squad.run(step["goal"], self.cfg, prof, used["id"], used["model"], task=text, on_progress=lambda kind, name, detail, tag=tag, prof=prof: self._event(kind="worker_probe", tag=tag, role=prof["name"], tool=name, text=str(detail)[:500]))
+                    body = (res.get("text") or "").strip()
+                    if res.get("ok") and body:
+                        results[i] = {"role": step["role"], "role_id": prof["id"], "goal": step["goal"], "engine": used["id"], "text": body, "tools": res.get("tools") or [], "steps": res.get("steps") or 0}
+                        self._event(kind="worker_done", tag=tag, role=step["role"], ok=True, sec=round(time.time() - t0, 1), text=body[:800], engine=used["id"], err="", tools=res.get("tools") or [])
+                        return
+                    last = (res.get("text") or "空回复")[:200]
+                except Exception as e:
+                    last = str(e)[:200]
+                LOG.warn("fleet", "第 %s 路 %s 失败：%s" % (tag, used["id"], last))
+                self._event(kind="worker_failover", tag=tag, role=step["role"], engine=used["id"], err=last)
+            results[i] = {"role": step["role"], "role_id": prof["id"], "goal": step["goal"], "engine": want, "text": ""}
+            self._event(kind="worker_done", tag=tag, role=step["role"], ok=False, sec=round(time.time() - t0, 1), text="", engine=want, err=str(last or "全部站点失败")[:200])
 
         with ThreadPoolExecutor(max_workers=max(1, len(steps))) as pool:
             list(pool.map(lambda pair: one(*pair), list(enumerate(steps))))
@@ -250,9 +223,9 @@ class Fleet(object):
         for i, r in enumerate(results):
             if not r or not r.get("text"):
                 continue
-            blocks.append("【%s｜%s】\n%s" % (r["role"], r["engine"], r["text"][:4000]))
+            blocks.append("【%s｜%s｜%s】\n%s" % (r.get("role_id") or r["role"], r["role"], r["engine"], r["text"][:4500]))
         merge_msgs = [
-            {"role": "system", "content": prompts.fleet_merge()},
+            {"role": "system", "content": squad.merge_prompt()},
             {"role": "user", "content": "用户需求：\n%s\n\n多路产出：\n%s" % (text[:6000], "\n\n".join(blocks))},
         ]
         main = self._best()

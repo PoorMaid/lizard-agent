@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "archive", "sites", "agent123", "proc", "deps")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "archive", "sites", "agent123", "nokeep", "squad", "questions_flow", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -57,7 +57,7 @@ jobs:
 
       - name: build
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --collect-submodules core --collect-submodules ui --collect-submodules winsdk --collect-submodules PIL --collect-all winsdk --collect-all miniaudio --collect-all cffi --collect-all sherpa_onnx --hidden-import PIL.ImageGrab --hidden-import edge_tts --hidden-import numpy --hidden-import sherpa_onnx --hidden-import docx --hidden-import pypdf --hidden-import _cffi_backend --collect-submodules docx lizard_agent.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name LizardAgent --add-data "assets;assets" --icon "assets/icons/app.ico" --collect-submodules core --collect-submodules ui --collect-submodules winsdk --collect-submodules PIL --collect-all winsdk --collect-all miniaudio --collect-all cffi --collect-all sherpa_onnx --hidden-import PIL.ImageGrab --hidden-import edge_tts --hidden-import numpy --hidden-import sherpa_onnx --hidden-import docx --hidden-import pypdf --hidden-import _cffi_backend --collect-submodules docx lizard_agent.py
 
       - name: smoke
         env:
@@ -84,15 +84,16 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.37
+            蜥蜴AI Agent · Windows 单文件版 v1.15.0
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 新增站点库：安卓端同源 31 个站点按直连 / 需登录 / 需浏览器 / 需梯子 / 不可直连分级，设置页可查看、打开站点、填入网页注入
-            - 新增 Agent123 免登录直连：游客 token + HMAC 签名，/chat/pre 建会话、/chat/completions 出 SSE，auto 自动分配
-            - 默认线路改为 Agent123；内置引擎扩到 Agent123 / chagpt.ai / gpt.me / Pollinations 四条，失败自动换线
-            - 设置 → 引擎按站点展示，编队页自动纳入 Agent123；站点库支持设为线路、测直连
-            - 站点可用性文档更新为 2026-12-31 实测；nokeep、跃问、CodeNews 旧站、Homi 等按真实结果标注，不冒充可用
-            - 内置工具 115 个；Windows 构建先跑 31 套回归，再跑 exe 自检、Go/JDK/Maven/Gradle 实机安装冒烟与启动冒烟
+            - nokeep 免登录直连打通：首次 402 自动解 PBKDF2/SHA-256 题，带 x-freeguard 重试，/api/chat 直接出 SSE，不再卡 403
+            - 五站点并行编队：Agent123 / nokeep / chagpt.ai / gpt.me / Pollinations，主脑拆解、岗位子 AI 执行、主脑裁决合并
+            - 7 个岗位子 AI 与「岗位手册」：侦察 / 资料 / 方案 / 实现 / 反例 / 验收 / 成稿，各有身份、只读工具白名单、交付格式和验收鞭策
+            - 透明图标体系：应用、对话、编队、设置、记忆、文件、站点、发送、附件、麦克风、教程、规则共 12 套，替换 Python 原生图标并打进 exe
+            - 选择题修复：单选答完自动关闭并继续，多选点「选好了，继续」；支持 id/next 剧情式连续分支，最多 8 步；AI 教程同步写法
+            - 站点库 31 个，直连 4 个（Agent123 / nokeep / chagpt.ai / gpt.me），其余按需登录 / 需浏览器 / 需梯子分级
+            - 内置工具 115 个；Windows 构建先跑 34 套回归，再跑 exe 自检与 Go/JDK/Maven/Gradle 实机安装冒烟
             - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认

@@ -12,6 +12,14 @@ PRESETS = {
         "note": "实测 2026-12-31：游客 token + HMAC 签名直连 /chat/completions，auto 自动分配，SSE 真回答",
         "spec": {},
     },
+    "nokeep": {
+        "label": "nokeep · 免登录",
+        "short": "nokeep",
+        "kind": "nokeep",
+        "model": "auto",
+        "note": "实测 2026-12-31：服务端下发 PBKDF2 题，解出 x-freeguard 后 /api/chat 直接出 SSE，不再 403",
+        "spec": {},
+    },
     "chagpt": {
         "label": "chagpt.ai · Gemini 2.5 Flash-Lite",
         "short": "chagpt",
@@ -70,7 +78,7 @@ PRESETS = {
     },
 }
 
-ORDER = ["agent123", "chagpt", "gptme", "pollinations"]
+ORDER = ["agent123", "nokeep", "chagpt", "gptme", "pollinations"]
 
 
 class Cfg:
@@ -85,6 +93,47 @@ class Cfg:
             return self._base.get(key, default)
         except TypeError:
             return self._base.get(key)
+
+    def get_int(self, key, default=0, lo=None, hi=None):
+        try:
+            v = int(self.get(key, default))
+        except Exception:
+            v = int(default)
+        if lo is not None and v < lo:
+            v = lo
+        if hi is not None and v > hi:
+            v = hi
+        return v
+
+    def get_float(self, key, default=0.0, lo=None, hi=None):
+        try:
+            v = float(self.get(key, default))
+        except Exception:
+            v = float(default)
+        if lo is not None and v < lo:
+            v = lo
+        if hi is not None and v > hi:
+            v = hi
+        return v
+
+    def get_bool(self, key, default=False):
+        v = self.get(key, default)
+        if isinstance(v, str):
+            return v.strip().lower() in ("1", "true", "yes", "on")
+        return bool(v)
+
+    def get_dict(self, key):
+        v = self.get(key)
+        return v if isinstance(v, dict) else {}
+
+    def set(self, key, value):
+        self._o[key] = value
+
+    def save(self):
+        try:
+            self._base.save()
+        except Exception:
+            pass
 
     @property
     def data(self):
@@ -120,6 +169,8 @@ def make(eid, cfg, model=None):
         return providers.Pollinations(), view
     if p["kind"] == "codenews":
         return providers.Codenews(m, eid, p["label"]), view
+    if p["kind"] == "nokeep":
+        return providers.Nokeep(m, eid, p["label"]), view
     return providers.WebInject(p["spec"]), view
 
 

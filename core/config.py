@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 11
+CONFIG_VERSION = 12
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -52,9 +52,12 @@ DEFAULTS = {
     "mode": "solo",
     "fleet": {
         "enabled": True,
-        "max_workers": 3,
+        "max_workers": 5,
+        "lead": "agent123",
+        "roles": True,
         "engines": {
             "agent123": {"on": True, "model": "auto"},
+            "nokeep": {"on": True, "model": "auto"},
             "chagpt": {"on": True, "model": ""},
             "gptme": {"on": True, "model": "gpt-6-1-terra"},
             "pollinations": {"on": True, "model": "openai-fast"},
@@ -201,7 +204,7 @@ class Store(object):
             issues.append("temperature 不是数字，已恢复 0.6")
         temp = self.get_float("temperature", 0.6, 0.0, 2.0)
         self.set("temperature", round(temp, 2))
-        if (self.get("provider") or "") not in ("agent123", "pollinations", "gptme", "chagpt", "custom", "inject"):
+        if (self.get("provider") or "") not in ("agent123", "nokeep", "pollinations", "gptme", "chagpt", "custom", "inject"):
             self.set("provider", "agent123")
             self.set("model", "auto")
             issues.append("未知线路，已回到 Agent123")
@@ -241,6 +244,25 @@ class Store(object):
         if ver >= CONFIG_VERSION:
             return []
         changed = []
+        if ver < 12:
+            fe = self.get_dict("fleet")
+            en = fe.get("engines")
+            if not isinstance(en, dict):
+                en = {}
+                fe["engines"] = en
+            if "nokeep" not in en:
+                en["nokeep"] = {"on": True, "model": "auto"}
+                changed.append("fleet.engines.nokeep")
+            if not fe.get("lead"):
+                fe["lead"] = "agent123"
+                changed.append("fleet.lead")
+            try:
+                if int(fe.get("max_workers") or 0) < 5:
+                    fe["max_workers"] = 5
+                    changed.append("fleet.max_workers")
+            except Exception:
+                fe["max_workers"] = 5
+                changed.append("fleet.max_workers")
         if ver < 11:
             if (self.get("provider") or "") == "pollinations" and (self.get("model") or "") == "openai-fast":
                 self.data["provider"] = "agent123"

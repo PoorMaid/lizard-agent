@@ -652,22 +652,35 @@ class Agent(object):
                 return "（不要再问）这一轮已经问过用户了。按已有选择继续；真要再问，就把问题写进最终回答里让用户回。"
             sets = questions.normalize_batch(args)
             if not sets:
-                return "（失败）没有有效问题。要写成 {\"asks\":[{\"title\":\"…\",\"questions\":[{\"question\":\"…\",\"options\":[{\"label\":\"…\",\"desc\":\"…\"}]}]}]}，最多 4 组、每组最多 4 问、每问 2~4 个选项。"
+                return "（失败）没有有效问题。要写成 {\"asks\":[{\"title\":\"…\",\"questions\":[{\"question\":\"…\",\"options\":[{\"label\":\"…\",\"desc\":\"…\"}]}]}]}，最多 8 步、每步最多 4 问、每问 2~4 个选项。"
             if not c.ask:
                 return "（失败）当前界面不支持弹窗提问，自己按最合理的方式继续。"
             self._asked += 1
+            flow = any(s.get("_flow") for s in sets)
             out = []
-            for i, spec in enumerate(sets):
-                payload = dict(spec)
-                payload["index"] = i + 1
+            cur = sets[0]
+            seen = set()
+            tip = 0
+            while cur is not None and len(out) < 8:
+                sid = cur.get("_id") or ("s%d" % (tip + 1))
+                if sid in seen:
+                    out.append("第 %d 步「%s」\n（分支回到已问过的步骤，已停止，避免死循环）" % (len(out) + 1, cur["title"]))
+                    break
+                seen.add(sid)
+                payload = dict(cur)
+                payload["index"] = len(out) + 1
                 payload["total"] = len(sets)
                 try:
                     res = c.ask(payload) or {}
                 except Exception as e:
-                    out.append("第 %d 组「%s」没弹出来：%s" % (i + 1, spec["title"], e))
-                    continue
-                out.append("第 %d 组「%s」\n%s" % (i + 1, spec["title"], questions.render_answers(spec, res.get("answers") or {})))
-            return "用户连续答完了 %d 组问题：\n\n%s\n（已经问过，不要再用 ask_user / ask_batch 重复问，按这些选择继续做。）" % (len(sets), "\n\n".join(out))
+                    out.append("第 %d 步「%s」没弹出来：%s" % (len(out) + 1, cur["title"], e))
+                    break
+                out.append("第 %d 步「%s」\n%s" % (len(out) + 1, cur["title"], questions.render_answers(cur, res.get("answers") or {})))
+                if res.get("skipped"):
+                    break
+                cur = questions.next_spec(sets, cur, res.get("answers") or {}, flow) if flow else (sets[tip + 1] if tip + 1 < len(sets) else None)
+                tip += 1
+            return "用户连续答完了 %d 步问题：\n\n%s\n（已经问过，不要再用 ask_user / ask_batch 重复问，按这些选择继续做。）" % (len(out), "\n\n".join(out))
         if name == "flow_run":
             spec, err = flowgraph.parse(args)
             if err:

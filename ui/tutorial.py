@@ -1,6 +1,6 @@
 import tkinter as tk
 
-from . import theme
+from . import theme, icons
 
 CHAPTERS = [
     ("ui", "1. 界面怎么用透", """左栏：会话
@@ -38,7 +38,7 @@ CHAPTERS = [
 · 把桌面「临时」文件夹里的 .log 按修改时间列一下
 · 这段报错查一下原因：<粘贴报错>
 
-换线路：设置 → 引擎，可选 Agent123 / chagpt.ai / gpt.me / Pollinations，也能填任意 OpenAI 兼容接口或走网页注入；设置 → 站点库可看安卓同源 31 个站点。 """),
+换线路：设置 → 引擎，可选 Agent123 / nokeep / chagpt.ai / gpt.me / Pollinations，也能填任意 OpenAI 兼容接口或走网页注入；设置 → 站点库可看安卓同源 31 个站点。 """),
     ("tools", "3. 能力与工具", """智能体能用的动作都是工具，模型自己选，每一步在「步骤」里可见。
 
 文件
@@ -179,6 +179,7 @@ OCR 不可用
 
 内置四个免费免登录引擎（都实测过，2026-12-31）
 · Agent123    游客 token + HMAC 签名直连 /chat/completions，auto 自动分配，约 0.4~1 秒；额度或改版时自动换线
+· nokeep      402 工作量证明 → x-freeguard → SSE，约 3~4 秒，免登录
 · chagpt.ai   POST /api/chat 直接出 SSE，约 2 秒，system 角色有效
 · gpt.me      需带 model=gpt-6-1-terra（或 gpt-6-luna），约 2 秒，每轮 credits 递减
 · Pollinations 模型 openai-fast，不限次，长提示词首调可能排队几十秒
@@ -226,7 +227,9 @@ AI 的话念出来（在线合成，失败自动回退）
 · 标题和每个选项文字都是它当场写的，不是固定模板。
 · 选项是能直接执行的具体动作，不会拿「是 / 否」这种空选项凑数。
 · 每个选项后面有一行小字说明差别；点整行任意位置都能选中，也可以按数字键 1-9；圆点变实心，底部会显示「已选：…」。
-· 允许多选的题，标题下会标「可多选」。
+· 单选点完就自动关闭并继续，不会留一个窗口等你点叉。
+· 允许多选的题，标题下会标「可多选」；勾完点「选好了，继续」关闭，勾选不会丢。
+· 连续分支题会按你选的 next 自动弹下一步，标题上写第几步；走到终点自动结束。
 · 点「跳过」它就不问了，按最合理的默认继续，并在开头说明假设了什么。
 · 你的选择会原样回传给模型，它据此继续，而不是靠猜。
 
@@ -316,9 +319,15 @@ AI 也能直接操作：
   c 失败才走 d（when: c.fail）写一份说明
   b 和 d 都完事才走 f 确认结果
 
-批量提问（ask_batch）
-· 它一次能发最多 4 组选择题，弹窗答完第一张自动弹第二张，标题上写「第 1/3 张」，答完它一次拿到所有选择。
-· 用法上就是「先问清楚，再按你选的分支画流程图」，不用来回问三轮。
+批量提问与剧情分支（ask_batch）
+· 它一次能发最多 8 步选择题，弹窗答完第一步自动弹下一步，标题上写「第几步」，最后一次拿到整条路径的选择。
+· 多选：问题里写 multi:true，选项可以勾多个，点「选好了，继续」才关闭。
+· 分支：每一步给 id，选项里写 next 指向下一步 id，就是剧情游戏式选择；没选的支线不会弹。
+· 写法示例（AI 会照这个格式输出，你也可以直接让它按这个结构问）：
+  start：先处理哪类？清理磁盘→next=disk；整理项目→next=project
+  disk：清哪类？multi 勾缓存 / 日志 / 安装包
+  project：怎么归类？按类型 / 按日期
+· 规则：next 只能指向已有 id，multi 的题不要写 next，最多 8 步、每步 4 问、每问 4 个选项；单选自动关，多选点按钮关。
 · 一轮仍然只问一次（单张 ask_user 和批量 ask_batch 共用这个额度），避免问个没完。
 
 一条消息多个动作
@@ -478,10 +487,10 @@ MCP 资源
     ("sites", "30. 站点库：安卓同源 31 个站点", """设置 → 站点库，把安卓端「蜥蜴AI」的 31 个站点搬到桌面，左侧列表、右侧说明，一个站一行。
 
 状态怎么看
-· 直连可用：桌面内置真实接口，选中后点「设为线路」就能聊。当前是 Agent123、chagpt.ai、gpt.me 三个。
+· 直连可用：桌面内置真实接口，选中后点「设为线路」就能聊。当前是 Agent123、nokeep、chagpt.ai、gpt.me 四个。
 · 需浏览器登录 / 注入：站点有对话页，但接口要登录态或站点票据；点「打开站点」登录，再把请求填到「网页注入」。
 · 需登录：豆包、Kimi、千问、元宝、DeepSeek、智谱、文心、混元等，桌面不内置 Cookie，登录后走网页注入。
-· 当前不可直连：nokeep 接口只认 App，阶跃跃问官网 502，别在这里死磕。
+· nokeep：免登录直连，接口会先回 402 工作量证明题，软件自动解出 x-freeguard 再重试；不用你开浏览器。
 · 搜索站：夸克是搜索站，没有对话输入框。
 · 需梯子：ChatGPT、Claude、Gemini、Grok、Perplexity、Copilot、Poe、Mistral，国内直连不通。
 
@@ -497,6 +506,10 @@ class Tutorial(tk.Toplevel):
     def __init__(self, master):
         tk.Toplevel.__init__(self, master)
         self.title("蜥蜴AI Agent · 教程")
+        try:
+            icons.apply(self)
+        except Exception:
+            pass
         self.configure(bg=theme.PANEL)
         self.geometry("%dx%d" % (theme.px(920), theme.px(700)))
         self.minsize(theme.px(720), theme.px(520))

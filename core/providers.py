@@ -2,11 +2,13 @@ import hashlib
 import hmac
 import json
 import random
+import secrets
 import threading
 import time
 
 import requests
 
+from . import proofwork
 from .logs import LOG
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
@@ -451,6 +453,144 @@ class Codenews(BaseProvider):
         raise last or ProviderError("Agent123 请求失败", 0, True)
 
 
+NOKEEP_BASE = "https://nokeep.ai"
+NOKEEP_CHAT = NOKEEP_BASE + "/api/chat"
+
+
+class Nokeep(BaseProvider):
+    kind = "nokeep"
+
+    def __init__(self, model="auto", key="nokeep", name="nokeep 免登录"):
+        self.key = key
+        self.name = name
+        self.model = model or "auto"
+        self.visitor = secrets.token_hex(16)
+        self.guard = None
+        self.lock = threading.Lock()
+        self.notes = "免登录；服务端用 PBKDF2 工作量证明校验浏览器，解出 x-freeguard 后直连 /api/chat，SSE 真回答"
+
+    def _headers(self):
+        h = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "Origin": NOKEEP_BASE,
+            "Referer": NOKEEP_BASE + "/chat",
+            "User-Agent": UA,
+            "x-nokeep-visitor": self.visitor,
+        }
+        with self.lock:
+            guard = self.guard
+            if guard and guard.get("until") and time.time() > float(guard["until"]):
+                self.guard = None
+                guard = None
+        if guard:
+            h["x-freeguard"] = guard["header"]
+        return h
+
+    def _fresh_header(self, challenge, cfg):
+        proof = proofwork.solution(challenge, timeout=min(40.0, timeouts(cfg)[1]))
+        if not proof:
+            return None
+        return {"header": proofwork.header(proof), "until": float((challenge.get("parameters") or {}).get("expiresAt") or 0)}
+
+    def _payload(self, messages, cfg):
+        payload = {"messages": messages}
+        model = (cfg.get("model") or self.model or "").strip()
+        if model and model.lower() != "auto":
+            payload["model"] = model
+        if cfg.get("max_tokens"):
+            try:
+                payload["max_tokens"] = int(cfg.get("max_tokens"))
+            except Exception:
+                pass
+        return payload
+
+    def _post(self, data, cfg):
+        s = make_session(cfg, stream=True)
+        try:
+            resp = s.post(NOKEEP_CHAT, data=data, headers=self._headers(), timeout=timeouts(cfg), stream=True)
+        except Exception as e:
+            raise ProviderError(short_err(e), 0, True, "nokeep 对话请求失败")
+        return resp
+
+    def _challenge(self, resp):
+        try:
+            body = resp.json()
+        except Exception:
+            return None
+        if str(body.get("error") or "") != "verify":
+            return None
+        return body.get("challenge") or None
+
+    def _retry_with_proof(self, data, cfg, challenge):
+        guard = self._fresh_header(challenge, cfg)
+        if not guard:
+            raise ProviderError("nokeep 工作量证明超时", 402, True, "重新请求会自动换新题")
+        with self.lock:
+            self.guard = guard
+        return self._post(data, cfg)
+
+    def _read(self, resp, on_delta=None, cancel=None):
+        ctype = str(resp.headers.get("content-type") or "").lower()
+        if "application/json" in ctype:
+            try:
+                obj = resp.json()
+            except Exception:
+                obj = {}
+            text = get_path(obj, "choices.0.message.content") or get_path(obj, "choices.0.delta.content") or ""
+            if text and on_delta is not None:
+                on_delta(text)
+            return str(text or "").strip(), obj
+        parts = []
+        for piece in sse_chunks(resp, cancel=cancel):
+            parts.append(piece)
+            if on_delta is not None:
+                on_delta(piece)
+        return "".join(parts).strip(), {}
+
+    def chat(self, messages, cfg, on_delta=None, cancel=None):
+        model = (cfg.get("model") or self.model or "auto").strip() or "auto"
+        body = json.dumps(self._payload(messages, cfg), ensure_ascii=False).encode("utf-8")
+        t0 = time.time()
+        resp = self._post(body, cfg)
+        if resp.status_code == 402:
+            challenge = self._challenge(resp)
+            resp.close()
+            if not challenge:
+                raise ProviderError("nokeep 要求浏览器校验，但没给题目", 402, True, "稍后重试")
+            with self.lock:
+                self.guard = None
+            resp = self._retry_with_proof(body, cfg, challenge)
+        if resp.status_code == 403:
+            text = ""
+            try:
+                text = resp.text[:200]
+            except Exception:
+                pass
+            resp.close()
+            raise ProviderError("nokeep 拒绝这次请求", 403, False, text or "服务端只认它自己的客户端")
+        if resp.status_code == 402:
+            try:
+                text = resp.text[:300]
+            except Exception:
+                text = ""
+            resp.close()
+            raise ProviderError("nokeep 免费额度或浏览器校验未通过", 402, False, text)
+        if resp.status_code != 200:
+            text = ""
+            try:
+                text = resp.text
+            except Exception:
+                pass
+            code = resp.status_code
+            resp.close()
+            raise classify(code, text)
+        text, raw = self._read(resp, on_delta=on_delta, cancel=cancel)
+        if not text:
+            raise ProviderError("nokeep 空回复", 200, True, "可重试，或换线路")
+        return ChatResult(text=text, latency=time.time() - t0, raw=raw, provider=self.key, model=model)
+
+
 def plain(cfg):
     data = getattr(cfg, "data", None)
     if isinstance(data, dict):
@@ -468,6 +608,8 @@ def build(cfg):
         return WebInject(c.get("inject") or {})
     if key in ("agent123", "codenews"):
         return Codenews((c.get("model") or "auto"), key, "Agent123 免登录")
+    if key == "nokeep":
+        return Nokeep((c.get("model") or "auto"), key, "nokeep 免登录")
     if key in ("gptme", "chagpt"):
         from . import engines
         p = engines.PRESETS[key]

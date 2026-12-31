@@ -34,7 +34,7 @@ def test_config():
     st.set("temperature", "abc")
     st.validate()
     ck("config.bad_value", abs(st.get_float("temperature") - 0.6) < 1e-6)
-    ck("config.version", int(st.get("config_version")) == 11)
+    ck("config.version", int(st.get("config_version")) == 12)
     ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
     ck("config.task_resume_default", st.get_bool("task_auto_resume") is False)
