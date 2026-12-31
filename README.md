@@ -1,13 +1,13 @@
 # 蜥蜴AI Agent
 
-最新版本：v1.14.36（Windows 单文件 exe，GitHub Actions 构建，含 WinRT OCR、PIL 截屏、离线语音识别与在线自然音色合成、文件检查点回滚、会话全文搜索、时间线式对话渲染、运行体检、记忆编辑、按需组件安装、工作区文件面板、项目 Python / Node.js / Go / Java 一键安装（官方源失败自动切国内镜像）、Git / Go / Java / Maven / Gradle 便携运行时、Maven/Gradle 项目包装器优先、组件安装与 AI 操作软件）
+最新版本：v1.14.37（Windows 单文件 exe，GitHub Actions 构建，含 WinRT OCR、PIL 截屏、离线语音识别与在线自然音色合成、文件检查点回滚、会话全文搜索、时间线式对话渲染、运行体检、记忆编辑、按需组件安装、工作区文件面板、项目 Python / Node.js / Go / Java 一键安装（官方源失败自动切国内镜像）、Git / Go / Java / Maven / Gradle 便携运行时、Maven/Gradle 项目包装器优先、组件安装与 AI 操作软件）
 
 Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
 
 ## 特性
 
-- **免登录可用**：默认线路 Pollinations（`https://text.pollinations.ai/openai`，模型 `openai-fast`），开箱即聊。
-- **可插拔线路**：任意 OpenAI 兼容接口（base_url + key + 模型），或「网页注入」把某个站点自己的对话接口接进来，页面完全不用打开。
+- **免登录可用**：默认线路 Agent123（`https://agent123.codenews.cc/`，模型 `auto`），游客 token 直连，约 0.4~1 秒；失败自动换 chagpt.ai / gpt.me / Pollinations。
+- **可插拔线路**：内置 Agent123、chagpt.ai、gpt.me、Pollinations 四条免登录直连，另有任意 OpenAI 兼容接口与「网页注入」。设置 → 站点库把安卓同源 31 个站点按直连 / 需登录 / 需浏览器 / 需梯子分级列清。
 - **全流程可见**：右栏「步骤」逐条显示模型思考、工具调用、结果、重试；「工作流」把一轮任务画成树；「日志」是底层记录。
 - **文件面板**：右栏「文件」按工作目录懒加载列目录，双击文件直接附到输入栏，Ctrl/Shift 多选可批量附加；顶部搜索框递归搜文件名（跳过 .git/node_modules，8 秒或 300 条上限），右键复制路径/用系统打开，改工作目录自动跟随。
 - **真工具（115 个）**：列目录、分段读文件、写文件、精确改文件、复制/移动文件或目录、zip 打包/解压/列表、文件哈希、正则搜目录、目录树、查路径存在、建目录、读 Word/PDF 正文、执行命令、持久终端、读写剪贴板、截屏 + 系统 OCR 读屏、抓网页、调 HTTP 接口、打开程序、读日志、按关键词查日志、写检索记忆、念出文字、生成语音 mp3、音频转文字、文生图、问另一个引擎要第二意见、派只读子代理、跑流程图、批量提问、画仓库地图、管固定记忆、连 MCP 外接服务、读 MCP 资源、跑项目校验、建定时任务、查本地插件、查最新版本、读图片文字、检查点差异预览与单条删除、Git 状态/差异/提交/历史、Git 版本探测/检测/一键安装、Go 版本探测/检测/一键安装、Java 版本探测/检测/一键安装、Maven 版本探测/检测/一键安装、Gradle 版本探测/检测/一键安装、运行环境总览（Python/Node/Git/Go/Java 一次看清缺什么）、缺失运行时一键补齐、项目依赖扫描与安装、读写软件配置、软件界面动作、检测/一键安装 Python、用指定版本运行代码或脚本、检测/一键安装 Node.js 便携运行时、用 Node 运行 JS、查看/安装/删除按需组件。
@@ -64,7 +64,7 @@ Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线
 - **持久终端**：`term_start / term_send / term_read / term_stop` 提供跨命令保持目录与环境的交互式终端，适合连续命令、看实时输出、先 cd 再继续；Windows 用 PowerShell，Linux 用 bash/sh，每次发送命令单独确认，关窗口自动清理。
 - **权限规则引擎**：比三档权限更细，`allow / ask / deny` 精确到工具与参数（`sh_run "git *"`、`fs_write "*.env"`、`mcp__*`，支持 `re:` 正则），判定 禁止 > 每次问 > 放行；`/rule` 管理（可 on/off 临时停用、`test` 试命中），状态栏显示摘要，流程图节点与后台作业同样受约束；右键工具卡片可一键加规则。
 - **事件钩子**：`before_tool / after_tool / turn_end` 三个时机跑本地命令，环境变量带事件、工具、参数、结果；`before_tool` 退出码 2 可拦下调用，其余失败只提示；`after_tool / turn_end` 可异步不拖慢对话，`/hook all off` 全局暂停；右栏「规则」页能看最近 12 次运行结果。
-- **内置教程**：窗口内「教程」29 章，从界面用法、网页注入抓包到定时任务、插件、Python/Node 外部运行时、自动更新与稳定性约定。
+- **内置教程**：窗口内「教程」30 章，从界面用法、网页注入抓包到定时任务、插件、Python/Node 外部运行时、自动更新与稳定性约定。
 - **下载镜像自动切换**：Python 先走 python.org，失败自动切华为云 / 阿里云；Node.js 先走 nodejs.org，失败自动切 npmmirror；Git 的版本列表和 MinGit 包在 GitHub 不可用时自动切 npmmirror；Go 先走 go.dev，失败自动切 golang.google.cn / 阿里云；Java 先走 Adoptium 官方 API，失败自动切华为云 OpenJDK 21.0.2；Maven 先走 dlcdn，失败切阿里云 / 华为云，动态校验官方 .sha512；Gradle 先走 services.gradle.org，失败切腾讯云 / 华为云，校验官方 SHA256；Node、Go、Java 与 Gradle 官方包仍用官方 SHA256 校验。
 - **框架化收口**：后台任务、提示词、错误文案、配置校验、会话存取、外部命令、安装包下载各自一个模块，UI 只负责展示与派发；Python / Node.js / Git / Go / Java / Maven / Gradle 的下载共用 `netfile`，统一超时、取消、进度、完整性检查和响应关闭；窗口化 exe 调 Git、PowerShell、技能脚本时不再闪黑框。
 - **防呆**：重复调用拦截、步数到顶自动收尾、多余参数自动忽略、坏配置自动收敛。
@@ -129,8 +129,9 @@ lizard-agent/
 │  ├─ config.py             配置（类型化读取 / 迁移 / 校验）+ 会话存储（搜索/改名/导出）
 │  ├─ logs.py               环形日志 + 文件轮转
 │  ├─ memory.py             本地记忆（事实 + 摘要 + 检索）
-│  ├─ providers.py          线路：Pollinations / OpenAI 兼容 / 网页注入
+│  ├─ providers.py          线路：Agent123 / Pollinations / OpenAI 兼容 / 网页注入
 │  ├─ runner.py             重试退避 / 限速 / 长度裁剪
+│  ├─ sites.py              安卓同源 31 个站点目录、分级与直连映射
 │  ├─ webprobe.py           站点接口探测（DNS + 首页 + JS 候选端点）
 │  ├─ screen.py             截屏 + 系统 OCR
 │  ├─ errors.py             异常归类 → 人话标题 + 下一步建议
@@ -229,6 +230,7 @@ lizard-agent/
 
 | 引擎 | 后端模型 | 登录 | 备注 |
 |---|---|---|---|
+| Agent123 | auto 自动分配 | 免 | 游客 token + HMAC 签名直连，0.4~1s；额度或改版时自动换线 |
 | chagpt.ai | google/gemini-2.5-flash-lite | 免 | `POST /api/chat` SSE，2~4s，有 IP 限流 429 |
 | gpt.me | deepseek-v4.1-flash | 免 | 需 `model=gpt-6-1-terra` 或 `gpt-6-luna`，credits 递减 |
 | Pollinations | openai-fast | 免 | 不限次，长提示首调可能排队 |

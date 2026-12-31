@@ -141,7 +141,7 @@ class Fleet(object):
             if not self._cooling(w["id"]):
                 return w
         ch = engines.chain(self.cfg)
-        return ch[0] if ch else {"id": "pollinations", "model": "openai-fast"}
+        return ch[0] if ch else {"id": "agent123", "model": "auto"}
 
     def _plan(self, task, ws):
         n = len(ws)

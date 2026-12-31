@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 10
+CONFIG_VERSION = 11
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -15,8 +15,8 @@ MEM_PATH = os.path.join(ROOT, "memory.json")
 
 DEFAULTS = {
     "config_version": CONFIG_VERSION,
-    "provider": "pollinations",
-    "model": "openai-fast",
+    "provider": "agent123",
+    "model": "auto",
     "temperature": 0.6,
     "max_tokens": 2000,
     "stream": True,
@@ -54,6 +54,7 @@ DEFAULTS = {
         "enabled": True,
         "max_workers": 3,
         "engines": {
+            "agent123": {"on": True, "model": "auto"},
             "chagpt": {"on": True, "model": ""},
             "gptme": {"on": True, "model": "gpt-6-1-terra"},
             "pollinations": {"on": True, "model": "openai-fast"},
@@ -200,9 +201,10 @@ class Store(object):
             issues.append("temperature 不是数字，已恢复 0.6")
         temp = self.get_float("temperature", 0.6, 0.0, 2.0)
         self.set("temperature", round(temp, 2))
-        if (self.get("provider") or "") not in ("pollinations", "gptme", "chagpt", "custom", "inject"):
-            self.set("provider", "pollinations")
-            issues.append("未知线路，已回到 Pollinations")
+        if (self.get("provider") or "") not in ("agent123", "pollinations", "gptme", "chagpt", "custom", "inject"):
+            self.set("provider", "agent123")
+            self.set("model", "auto")
+            issues.append("未知线路，已回到 Agent123")
         am = (self.get("approve_mode") or "").lower()
         if am and am not in ("strict", "auto", "yolo"):
             self.set("approve_mode", "strict")
@@ -239,6 +241,19 @@ class Store(object):
         if ver >= CONFIG_VERSION:
             return []
         changed = []
+        if ver < 11:
+            if (self.get("provider") or "") == "pollinations" and (self.get("model") or "") == "openai-fast":
+                self.data["provider"] = "agent123"
+                self.data["model"] = "auto"
+                changed.append("provider.agent123")
+            fe = self.get_dict("fleet")
+            en = fe.get("engines")
+            if not isinstance(en, dict):
+                en = {}
+                fe["engines"] = en
+            if "agent123" not in en:
+                en["agent123"] = {"on": True, "model": "auto"}
+                changed.append("fleet.engines.agent123")
         if ver < 8:
             hk = self.data.get("hooks")
             if isinstance(hk, list):

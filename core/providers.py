@@ -1,4 +1,8 @@
+import hashlib
+import hmac
 import json
+import random
+import threading
 import time
 
 import requests
@@ -299,6 +303,154 @@ class WebInject(BaseProvider):
         return ChatResult(text=str(text).strip(), latency=time.time() - t0, raw=obj, provider=self.key)
 
 
+AGENT123_BASE = "https://ai.codenews.cc"
+AGENT123_HOME = "https://agent123.codenews.cc"
+AGENT123_APP_KEY = "77ba2998ab14a175"
+AGENT123_APP_SECRET = "77BA2998AB14A175"
+AGENT123_TOKEN = {"value": "", "at": 0.0}
+AGENT123_LOCK = threading.Lock()
+AGENT123_RAND = random.SystemRandom()
+
+
+class Codenews(BaseProvider):
+    kind = "codenews"
+
+    def __init__(self, model="auto", key="agent123", name="Agent123 免登录"):
+        self.key = key
+        self.name = name
+        self.model = model or "auto"
+        self.notes = "游客 token 直连 Agent123 聚合接口，auto 模型自动分配；回复走 OpenAI 风格 SSE"
+
+    def _token(self, cfg, force=False):
+        with AGENT123_LOCK:
+            if not force and AGENT123_TOKEN["value"] and time.time() - AGENT123_TOKEN["at"] < 1200:
+                return AGENT123_TOKEN["value"]
+            s = make_session(cfg)
+            body = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}
+            try:
+                r = s.post(AGENT123_BASE + "/api/datasets/auth/guest", data=json.dumps(body, ensure_ascii=False).encode("utf-8"), headers={"Content-Type": "application/json"}, timeout=timeouts(cfg))
+            except Exception as e:
+                raise ProviderError(short_err(e), 0, True, "Agent123 游客 token 获取失败")
+            if r.status_code != 200:
+                body_text = ""
+                try:
+                    body_text = r.text
+                except Exception:
+                    pass
+                raise classify(r.status_code, body_text)
+            try:
+                token = (r.json() or {}).get("token") or ""
+            except Exception:
+                token = ""
+            if not token:
+                raise ProviderError("Agent123 没返回游客 token", 200, True, "站点接口可能改版")
+            AGENT123_TOKEN["value"] = token
+            AGENT123_TOKEN["at"] = time.time()
+            return token
+
+    def _signed(self, body, ts=None, nonce=None):
+        stamp = str(ts or int(time.time() * 1000))
+        rnd = nonce or ("".join(AGENT123_RAND.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(12)) + "".join(AGENT123_RAND.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(12)))
+        params = dict(body)
+        params["appKey"] = AGENT123_APP_KEY
+        params["timestamp"] = stamp
+        params["nonce"] = rnd
+        raw = "&".join("%s=%s" % (k, params[k]) for k in sorted(params) if k != "sign" and params[k] is not None) + AGENT123_APP_SECRET
+        sig = hmac.new(AGENT123_APP_SECRET.encode("utf-8"), raw.encode("utf-8"), hashlib.sha256).hexdigest().upper()
+        return {"X-App-Key": AGENT123_APP_KEY, "X-Timestamp": stamp, "X-Nonce": rnd, "X-Signature": sig}
+
+    def _prompt(self, messages):
+        rows = []
+        labels = {"system": "系统", "user": "用户", "assistant": "助手", "tool": "工具"}
+        for m in messages or []:
+            role = str(m.get("role") or "user")
+            text = str(m.get("content") or "")
+            if text:
+                rows.append("%s：%s" % (labels.get(role, role), text))
+        return "\n\n".join(rows)
+
+    def _pre(self, s, token, question, model, cfg):
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Origin": AGENT123_HOME, "Referer": AGENT123_HOME + "/"}
+        body = {"conversation_id": "", "dataset_id": "", "question": question, "model": model, "selected_mode": "chat"}
+        try:
+            r = s.post(AGENT123_BASE + "/api/datasets/v1/datasets/chat/pre", data=json.dumps(body, ensure_ascii=False).encode("utf-8"), headers=headers, timeout=timeouts(cfg))
+        except Exception as e:
+            raise ProviderError(short_err(e), 0, True, "Agent123 会话初始化失败")
+        if r.status_code == 401:
+            raise ProviderError("Agent123 游客 token 失效", 401, True, "自动刷新 token")
+        if r.status_code != 200:
+            body_text = ""
+            try:
+                body_text = r.text
+            except Exception:
+                pass
+            raise classify(r.status_code, body_text)
+        try:
+            data = (r.json() or {}).get("data") or {}
+        except Exception:
+            data = {}
+        if not data.get("conversation_id"):
+            raise ProviderError("Agent123 没返回会话 id", 200, True, "站点接口可能改版")
+        return data
+
+    def chat(self, messages, cfg, on_delta=None, cancel=None):
+        question = self._prompt(messages)
+        model = (cfg.get("model") or self.model or "auto").strip() or "auto"
+        last = None
+        for attempt in range(2):
+            try:
+                token = self._token(cfg, force=attempt > 0)
+                s = make_session(cfg, stream=True)
+                data = self._pre(s, token, question, model, cfg)
+                body = {
+                    "conversation_id": data.get("conversation_id") or "",
+                    "dataset_id": "",
+                    "question": question,
+                    "model": model,
+                    "selected_mode": "chat",
+                    "doc_id": data.get("doc_id") or "",
+                }
+                headers = self._signed(body)
+                headers["Authorization"] = "Bearer " + token
+                headers["Origin"] = AGENT123_HOME
+                headers["Referer"] = AGENT123_HOME + "/"
+                t0 = time.time()
+                try:
+                    resp = s.post(AGENT123_BASE + "/api/datasets/v1/datasets/chat/completions", data=json.dumps(body, ensure_ascii=False).encode("utf-8"), headers=headers, timeout=timeouts(cfg), stream=True)
+                except Exception as e:
+                    raise ProviderError(short_err(e), 0, True, "Agent123 对话请求失败")
+                if resp.status_code == 401 and attempt == 0:
+                    with AGENT123_LOCK:
+                        AGENT123_TOKEN["value"] = ""
+                        AGENT123_TOKEN["at"] = 0.0
+                    continue
+                if resp.status_code != 200:
+                    body_text = ""
+                    try:
+                        body_text = resp.text
+                    except Exception:
+                        pass
+                    raise classify(resp.status_code, body_text)
+                parts = []
+                for piece in sse_chunks(resp, cancel=cancel, text_path="choices.0.delta.content"):
+                    parts.append(piece)
+                    if on_delta is not None:
+                        on_delta(piece)
+                text = "".join(parts).strip()
+                if not text:
+                    raise ProviderError("Agent123 空回复", 200, True, "可能额度用完或接口改版")
+                return ChatResult(text=text, latency=time.time() - t0, provider=self.key, model=model)
+            except ProviderError as e:
+                last = e
+                if e.status == 401 and attempt == 0:
+                    with AGENT123_LOCK:
+                        AGENT123_TOKEN["value"] = ""
+                        AGENT123_TOKEN["at"] = 0.0
+                    continue
+                raise
+        raise last or ProviderError("Agent123 请求失败", 0, True)
+
+
 def plain(cfg):
     data = getattr(cfg, "data", None)
     if isinstance(data, dict):
@@ -314,6 +466,8 @@ def build(cfg):
         return OpenAICompatible("custom", "OpenAI 兼容自填", cc.get("base_url") or "", cc.get("key") or "", cc.get("model") or "")
     if key == "inject":
         return WebInject(c.get("inject") or {})
+    if key in ("agent123", "codenews"):
+        return Codenews((c.get("model") or "auto"), key, "Agent123 免登录")
     if key in ("gptme", "chagpt"):
         from . import engines
         p = engines.PRESETS[key]

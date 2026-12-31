@@ -54,7 +54,7 @@ def _k(n):
     return str(n)
 
 
-PROVIDER_LABEL = {"pollinations": "Pollinations 免登录", "custom": "OpenAI 兼容", "inject": "网页注入"}
+PROVIDER_LABEL = {"agent123": "Agent123 免登录", "chagpt": "chagpt.ai 免登录", "gptme": "gpt.me 免登录", "pollinations": "Pollinations 免登录", "custom": "OpenAI 兼容", "inject": "网页注入"}
 
 
 class App(tk.Tk):
@@ -145,6 +145,7 @@ class App(tk.Tk):
         theme.label(brand, "  本地桌面智能体 · 免登录", "tiny", fg=theme.DIM, bg=theme.PANEL).pack(side="left")
         right = theme.frame(head, bg=theme.PANEL)
         right.pack(side="right", padx=theme.px(14))
+        theme.button(right, "站点", lambda: self.open_settings("站点库"), small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "网页", self.open_web_test, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "组件", self.open_components, small=True).pack(side="right", padx=(theme.px(6), 0))
         theme.button(right, "侧栏", self.toggle_inspector, small=True).pack(side="right", padx=(theme.px(6), 0))
@@ -248,9 +249,11 @@ class App(tk.Tk):
             url = ((self.cfg.get("custom") or {}).get("base_url") or "").strip()
         elif prov == "inject":
             url = ((self.cfg.get("inject") or {}).get("base_url") or "").strip()
-        elif prov in ("gptme", "chagpt"):
+        elif prov in ("gptme", "chagpt", "agent123"):
             from core import engines
             url = ((engines.PRESETS.get(prov) or {}).get("spec") or {}).get("base_url") or ""
+            if prov == "agent123":
+                url = "https://agent123.codenews.cc/"
         else:
             url = "https://pollinations.ai"
         if not url:

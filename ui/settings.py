@@ -2,9 +2,10 @@ import json
 import os
 import threading
 import tkinter as tk
+import webbrowser
 from tkinter import ttk, messagebox
 
-from core import appcontrol, buildtools, gitenv, goenv, javaenv, nodeenv, providers, pythonenv
+from core import appcontrol, buildtools, engines, gitenv, goenv, javaenv, nodeenv, providers, pythonenv, sites
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -40,16 +41,19 @@ class Settings(tk.Toplevel):
         self.nb = nb
         self.tab_engine = theme.frame(nb)
         self.tab_inject = theme.frame(nb)
+        self.tab_sites = theme.frame(nb)
         self.tab_behavior = theme.frame(nb)
         self.tab_env = theme.frame(nb)
         self.tab_data = theme.frame(nb)
         nb.add(self.tab_engine, text="引擎")
         nb.add(self.tab_inject, text="网页注入")
+        nb.add(self.tab_sites, text="站点库")
         nb.add(self.tab_behavior, text="行为")
         nb.add(self.tab_env, text="环境")
         nb.add(self.tab_data, text="数据")
         self.build_engine()
         self.build_inject()
+        self.build_sites()
         self.build_behavior()
         self.build_env()
         self.build_data()
@@ -62,7 +66,7 @@ class Settings(tk.Toplevel):
             self.select_tab(tab)
 
     def select_tab(self, tab):
-        for name, child in (("引擎", self.tab_engine), ("网页注入", self.tab_inject), ("行为", self.tab_behavior), ("环境", self.tab_env), ("数据", self.tab_data)):
+        for name, child in (("引擎", self.tab_engine), ("网页注入", self.tab_inject), ("站点库", self.tab_sites), ("站点", self.tab_sites), ("行为", self.tab_behavior), ("环境", self.tab_env), ("数据", self.tab_data)):
             if name == tab or tab in name:
                 try:
                     self.nb.select(child)
@@ -77,9 +81,9 @@ class Settings(tk.Toplevel):
         row = theme.frame(p)
         row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(theme.px(8), theme.px(4)))
         theme.label(row, "线路", "h2").pack(side="left", padx=(0, theme.px(10)))
-        for key, txt in (("pollinations", "Pollinations"), ("gptme", "gpt.me"), ("chagpt", "chagpt.ai"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
+        for key, txt in (("agent123", "Agent123"), ("chagpt", "chagpt.ai"), ("gptme", "gpt.me"), ("pollinations", "Pollinations"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
             tk.Radiobutton(row, text=txt, value=key, variable=self.pvar, command=self.on_provider, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0).pack(side="left", padx=(0, theme.px(8)))
-        theme.label(p, "免登录线路匿名档模型有限；网页注入用于把站点自己的对话接口接到本地，页面不用打开。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
+        theme.label(p, "Agent123 / chagpt / gpt.me / Pollinations 为免登录直连；站点库可看安卓端同源 31 个站点的实测状态，登录站可填网页注入。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
         self.model_e = field(p, "模型", 2, self.cfg.get("model"))
         theme.button(p, "拉列表", self.fetch_models, small=True).grid(row=2, column=2, sticky="w")
         theme.label(p, "温度", "small", fg=theme.SUB).grid(row=3, column=0, sticky="w", pady=theme.px(5))
@@ -106,8 +110,10 @@ class Settings(tk.Toplevel):
         state = "normal" if key == "custom" else "disabled"
         for e in (self.base_e, self.key_e, self.cmodel_e):
             e.configure(state=state)
-        presets = {"pollinations": "openai-fast", "gptme": "gpt-6-1-terra", "chagpt": ""}
-        if key in presets and not (self.model_e.get() or "").strip():
+        presets = {"agent123": "auto", "pollinations": "openai-fast", "gptme": "gpt-6-1-terra", "chagpt": ""}
+        cur = (self.model_e.get() or "").strip()
+        known = ("", "auto", "openai-fast", "gpt-6-1-terra")
+        if key in presets and (not cur or cur in known):
             self.model_e.delete(0, "end")
             self.model_e.insert(0, presets[key])
 
@@ -127,6 +133,9 @@ class Settings(tk.Toplevel):
         def work():
             prov = providers.build(cfg)
             rows = []
+            if isinstance(prov, providers.Codenews):
+                self.ui(lambda: self.write_test("Agent123 由站点自动分配模型，模型填 auto 即可；不用拉列表"))
+                return
             if isinstance(prov, providers.Pollinations):
                 rows = prov.models(cfg)
             else:
@@ -210,6 +219,109 @@ class Settings(tk.Toplevel):
             self.ui(lambda: (self.probe_out.delete("1.0", "end"), self.probe_out.insert("1.0", text)))
 
         self.app.tasks.spawn("webprobe", lambda cancel: work(), exclusive=True)
+
+    def build_sites(self):
+        p = self.tab_sites
+        p.columnconfigure(0, weight=3)
+        p.columnconfigure(1, weight=5)
+        p.rowconfigure(1, weight=1)
+        head = theme.frame(p)
+        head.grid(row=0, column=0, columnspan=2, sticky="we", pady=(theme.px(8), theme.px(6)))
+        theme.label(head, "站点库 · 安卓同源 31 个", "h2").pack(side="left")
+        theme.label(head, sites.summary(), "tiny", fg=theme.DIM).pack(side="left", padx=theme.px(10))
+        left = theme.frame(p, bg=theme.PANEL2)
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, theme.px(10)))
+        self.site_list = tk.Listbox(left, bg=theme.PANEL2, fg=theme.TEXT, selectbackground="#26455c", selectforeground=theme.TEXT, relief="flat", bd=0, highlightthickness=0, font=theme.FONTS["small"], activestyle="none", exportselection=False)
+        self.site_list.pack(side="left", fill="both", expand=True)
+        sb = tk.Scrollbar(left, command=self.site_list.yview)
+        sb.pack(side="right", fill="y")
+        self.site_list.configure(yscrollcommand=sb.set)
+        for s in sites.SITES:
+            self.site_list.insert("end", s.line())
+        self.site_list.bind("<<ListboxSelect>>", lambda e: self.on_site_pick())
+        right = theme.frame(p)
+        right.grid(row=1, column=1, sticky="nsew")
+        right.columnconfigure(0, weight=1)
+        self.site_name = theme.label(right, "", "h2")
+        self.site_name.grid(row=0, column=0, sticky="w")
+        self.site_meta = theme.label(right, "", "tiny", fg=theme.DIM)
+        self.site_meta.grid(row=1, column=0, sticky="w", pady=(theme.px(2), theme.px(8)))
+        self.site_note = theme.label(right, "", "body", fg=theme.SUB, wraplength=theme.px(420), justify="left")
+        self.site_note.grid(row=2, column=0, sticky="w")
+        self.site_feat = theme.label(right, "", "tiny", fg=theme.DIM, wraplength=theme.px(420), justify="left")
+        self.site_feat.grid(row=3, column=0, sticky="w", pady=(theme.px(6), theme.px(4)))
+        self.site_line = theme.label(right, "", "tiny", fg=theme.ACCENT)
+        self.site_line.grid(row=4, column=0, sticky="w", pady=(0, theme.px(10)))
+        brow = theme.frame(right)
+        brow.grid(row=5, column=0, sticky="w", pady=(0, theme.px(8)))
+        theme.button(brow, "打开站点", self.site_open).pack(side="left")
+        self.site_fill_btn = theme.button(brow, "填入网页注入", self.site_fill)
+        self.site_fill_btn.pack(side="left", padx=theme.px(8))
+        self.site_set_btn = theme.button(brow, "设为线路", self.site_apply, kind="primary")
+        self.site_set_btn.pack(side="left")
+        self.site_test_btn = theme.button(brow, "测直连", self.site_test, small=True)
+        self.site_test_btn.pack(side="left", padx=theme.px(8))
+        theme.label(right, "直连站会按内置接口走；登录站、要浏览器站可先打开站点登录，再把请求填到网页注入。", "tiny", fg=theme.DIM, wraplength=theme.px(420), justify="left").grid(row=6, column=0, sticky="w")
+        if sites.SITES:
+            self.site_list.selection_set(0)
+            self.site_list.activate(0)
+            self.on_site_pick()
+
+    def on_site_pick(self):
+        cur = self.site_list.curselection()
+        if not cur:
+            return
+        s = sites.SITES[int(cur[0])]
+        self.site_sel = s
+        self.site_name.configure(text=s.name)
+        self.site_meta.configure(text="%s    %s" % (s.badge, s.home))
+        self.site_note.configure(text=s.note or "暂无说明")
+        self.site_feat.configure(text=("功能：" + s.feat) if s.feat else "")
+        self.site_line.configure(text=("线路：" + s.provider) if s.provider else "当前只能打开站点或用网页注入")
+        state = "normal" if s.provider else "disabled"
+        self.site_set_btn.configure(state=state)
+        self.site_test_btn.configure(state=state)
+
+    def site_open(self):
+        s = getattr(self, "site_sel", None)
+        if not s:
+            return
+        try:
+            webbrowser.open(s.home)
+            self.write_test("已打开 " + s.home)
+        except Exception as e:
+            self.write_test("打开失败：" + str(e))
+
+    def site_fill(self):
+        s = getattr(self, "site_sel", None)
+        if not s:
+            return
+        self.i_name.delete(0, "end")
+        self.i_name.insert(0, s.name)
+        self.i_base.delete(0, "end")
+        self.i_base.insert(0, s.home)
+        self.i_path.delete(0, "end")
+        self.i_path.insert(0, "")
+        self.nb.select(self.tab_inject)
+        self.write_test("已填入 " + s.name + " 的站点地址，接着填对话接口路径与 Cookie；登录站先打开站点登录")
+
+    def site_apply(self):
+        s = getattr(self, "site_sel", None)
+        if not s or not s.provider:
+            return
+        self.pvar.set(s.provider)
+        self.model_e.delete(0, "end")
+        self.model_e.insert(0, engines.PRESETS.get(s.provider, {}).get("model") or "auto")
+        self.on_provider()
+        self.nb.select(self.tab_engine)
+        self.write_test("已选 " + s.name + " 的直连线路，保存后生效")
+
+    def site_test(self):
+        s = getattr(self, "site_sel", None)
+        if not s or not s.provider:
+            return
+        self.site_apply()
+        self.test_engine()
 
     def build_behavior(self):
         p = self.tab_behavior
@@ -1136,8 +1248,8 @@ class Settings(tk.Toplevel):
         self.destroy()
 
     def reset_engine(self):
-        self.pvar.set("pollinations")
+        self.pvar.set("agent123")
         self.model_e.delete(0, "end")
-        self.model_e.insert(0, "openai-fast")
+        self.model_e.insert(0, "auto")
         self.on_provider()
-        self.write_test("已切回 Pollinations 免登录，保存后生效")
+        self.write_test("已切回 Agent123 免登录聚合，保存后生效")

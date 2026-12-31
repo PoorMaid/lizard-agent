@@ -4,12 +4,20 @@ from . import providers
 from .logs import LOG
 
 PRESETS = {
+    "agent123": {
+        "label": "Agent123 · 免登录聚合",
+        "short": "agent123",
+        "kind": "codenews",
+        "model": "auto",
+        "note": "实测 2026-12-31：游客 token + HMAC 签名直连 /chat/completions，auto 自动分配，SSE 真回答",
+        "spec": {},
+    },
     "chagpt": {
         "label": "chagpt.ai · Gemini 2.5 Flash-Lite",
         "short": "chagpt",
         "kind": "inject",
         "model": "",
-        "note": "实测 2026-12-26：POST /api/chat 直接出 SSE 回答，无需登录，system 角色有效",
+        "note": "实测 2026-12-31：POST /api/chat 直接出 SSE 回答，无需登录，system 角色有效",
         "spec": {
             "name": "chagpt.ai",
             "base_url": "https://chagpt.ai",
@@ -33,7 +41,7 @@ PRESETS = {
         "short": "gptme",
         "kind": "inject",
         "model": "gpt-6-1-terra",
-        "note": "实测 2026-12-26：POST /api/chat 需带 model=gpt-6-1-terra 或 gpt-6-luna，每轮 credits 递减",
+        "note": "实测 2026-12-31：POST /api/chat 需带 model=gpt-6-1-terra 或 gpt-6-luna，每轮 credits 递减",
         "spec": {
             "name": "gpt.me",
             "base_url": "https://gpt.me",
@@ -62,7 +70,7 @@ PRESETS = {
     },
 }
 
-ORDER = ["chagpt", "gptme", "pollinations"]
+ORDER = ["agent123", "chagpt", "gptme", "pollinations"]
 
 
 class Cfg:
@@ -110,6 +118,8 @@ def make(eid, cfg, model=None):
     view = Cfg(cfg, {"model": m})
     if p["kind"] == "pollinations":
         return providers.Pollinations(), view
+    if p["kind"] == "codenews":
+        return providers.Codenews(m, eid, p["label"]), view
     return providers.WebInject(p["spec"]), view
 
 

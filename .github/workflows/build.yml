@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "archive", "proc", "deps")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "archive", "sites", "agent123", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -84,17 +84,15 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.36
+            蜥蜴AI Agent · Windows 单文件版 v1.14.37
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 新增文件归档与校验：fs_zip / fs_unzip / fs_zip_list / fs_hash
-            - fs_zip 支持文件或目录打包，目录保留顶层文件夹名，目标默认同名，默认不覆盖，拒绝把 zip 放进源目录
-            - fs_unzip 默认解到去掉 .zip 的目录，默认不覆盖；拦绝对路径、盘符、..、符号链接、加密条目和跳出目标目录的条目
-            - 解压前检查 50000 个条目与 8GB 总量上限；单文件先写临时文件再 os.replace，避免中断留下半截文件
-            - fs_zip_list 只读查看条目与压缩前后大小；fs_hash 支持 md5 / sha1 / sha224 / sha256 / sha384 / sha512，大文件分块读取
-            - 打包与解压进入逐次确认；只支持 zip，不冒充 rar / 7z；新增 tests/archive.py 覆盖路径穿越、覆盖策略、缺失文件与哈希
-            - 保留 v1.14.35 的 Maven / Gradle 便携构建工具与官方源、国内镜像回退
-            - 内置工具 115 个；Windows 构建先跑 29 套回归，再跑 exe 自检、Go/JDK/Maven/Gradle 实机安装冒烟与启动冒烟
+            - 新增站点库：安卓端同源 31 个站点按直连 / 需登录 / 需浏览器 / 需梯子 / 不可直连分级，设置页可查看、打开站点、填入网页注入
+            - 新增 Agent123 免登录直连：游客 token + HMAC 签名，/chat/pre 建会话、/chat/completions 出 SSE，auto 自动分配
+            - 默认线路改为 Agent123；内置引擎扩到 Agent123 / chagpt.ai / gpt.me / Pollinations 四条，失败自动换线
+            - 设置 → 引擎按站点展示，编队页自动纳入 Agent123；站点库支持设为线路、测直连
+            - 站点可用性文档更新为 2026-12-31 实测；nokeep、跃问、CodeNews 旧站、Homi 等按真实结果标注，不冒充可用
+            - 内置工具 115 个；Windows 构建先跑 31 套回归，再跑 exe 自检、Go/JDK/Maven/Gradle 实机安装冒烟与启动冒烟
             - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认
