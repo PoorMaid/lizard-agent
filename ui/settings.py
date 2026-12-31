@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import appcontrol, gitenv, goenv, javaenv, nodeenv, providers, pythonenv
+from core import appcontrol, buildtools, gitenv, goenv, javaenv, nodeenv, providers, pythonenv
 from core.config import ROOT
 from core.memory import MEM
 from . import theme
@@ -257,12 +257,25 @@ class Settings(tk.Toplevel):
         theme.label(p, "失败会退避重试；429 等更久。上下文超预算会先把旧对话压成摘要。改完点保存。", "tiny", fg=theme.DIM).grid(row=22, column=0, columnspan=2, sticky="w", pady=theme.px(6))
 
     def build_env(self):
-        p = self.tab_env
+        outer = self.tab_env
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(0, weight=1)
+        canvas = tk.Canvas(outer, bg=theme.PANEL, highlightthickness=0)
+        bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        bar.grid(row=0, column=1, sticky="ns")
+        p = theme.frame(canvas)
+        win = canvas.create_window((0, 0), window=p, anchor="nw")
         p.columnconfigure(0, weight=1)
+        p.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win, width=e.width))
+        self._env_canvas = canvas
+        self.bind("<MouseWheel>", self._wheel_env, add="+")
         head = theme.frame(p)
         head.grid(row=0, column=0, sticky="we", padx=theme.px(10), pady=(theme.px(10), theme.px(6)))
         head.columnconfigure(0, weight=1)
-        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python / Node.js / Git / Go / Java；Python 默认用户级静默安装，Node / Git / Go / Java 为便携版，都不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
+        theme.label(head, "软件自己用打包运行时，不需要装 Python。这里安装的是给项目、脚本和 AI 执行任务用的 Python / Node.js / Git / Go / Java，以及可选的 Maven / Gradle 构建工具；Python 默认用户级静默安装，Node / Git / Go / Java 为便携版，都不要求管理员。", "small", fg=theme.SUB, wraplength=theme.px(540), justify="left").grid(row=0, column=0, sticky="w")
         self.boot_btn = theme.button(head, "一键补齐缺失", self.bootstrap_env, kind="primary", small=True)
         self.boot_btn.grid(row=0, column=1, sticky="e", padx=(theme.px(8), 0))
         self.boot_cancel_btn = theme.button(head, "停止补齐", self.cancel_bootstrap, small=True)
@@ -332,6 +345,21 @@ class Settings(tk.Toplevel):
         self.java_cancel_btn = theme.button(jrow, "取消", self.cancel_java, small=True)
         self.java_cancel_btn.pack(side="left", padx=theme.px(4))
         self.java_cancel_btn.configure(state="disabled")
+        brow = theme.frame(p)
+        brow.grid(row=15, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.build_line = theme.label(brow, "构建工具：检查中…", "tiny", fg=theme.DIM, wraplength=theme.px(250), justify="left")
+        self.build_line.pack(side="left", fill="x", expand=True)
+        self.maven_install_btn = theme.button(brow, "安装 Maven", lambda: self.install_build("maven"), kind="primary", small=True)
+        self.maven_install_btn.pack(side="left", padx=theme.px(4))
+        self.gradle_install_btn = theme.button(brow, "安装 Gradle", lambda: self.install_build("gradle"), kind="primary", small=True)
+        self.gradle_install_btn.pack(side="left", padx=theme.px(4))
+        self.build_cancel_btn = theme.button(brow, "取消", self.cancel_build, small=True)
+        self.build_cancel_btn.pack(side="left", padx=theme.px(4))
+        self.build_cancel_btn.configure(state="disabled")
+        self.build_bar = ttk.Progressbar(p, mode="determinate", maximum=100)
+        self.build_bar.grid(row=16, column=0, sticky="we", padx=theme.px(10), pady=(0, theme.px(8)))
+        self.build_cancel = threading.Event()
+        self.build_busy = False
         self.java_cancel = threading.Event()
         self.java_busy = False
         self.py_cancel = threading.Event()
@@ -345,12 +373,22 @@ class Settings(tk.Toplevel):
         self.refresh_git()
         self.refresh_go()
         self.refresh_java()
+        self.refresh_build()
+
+    def _wheel_env(self, event):
+        canvas = getattr(self, "_env_canvas", None)
+        try:
+            if canvas is not None and self.nb.select() == str(self.tab_env):
+                canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        except Exception:
+            pass
+        return None
 
     def bootstrap_env(self):
         if self.boot_busy:
             self.app.toast("已经有运行环境补齐任务在跑")
             return
-        if self.py_busy or self.node_busy or self.java_busy:
+        if self.py_busy or self.node_busy or self.java_busy or self.build_busy:
             self.app.toast("先等当前运行时安装结束")
             return
         if not messagebox.askyesno("补齐运行环境", "会依次安装当前缺失的 Python、Node.js、Git、Go、Java：只装缺的，已就绪的不动。需要联网，下载和安装可能要几分钟。继续？", parent=self):
@@ -418,6 +456,7 @@ class Settings(tk.Toplevel):
         self.refresh_git()
         self.refresh_go()
         self.refresh_java()
+        self.refresh_build()
 
     def refresh_git(self):
         try:
@@ -506,7 +545,7 @@ class Settings(tk.Toplevel):
         if self.java_busy:
             self.app.toast("已经有 Java 安装任务在跑")
             return
-        if self.boot_busy or self.py_busy or self.node_busy:
+        if self.boot_busy or self.py_busy or self.node_busy or self.build_busy:
             self.app.toast("先等当前运行时安装结束")
             return
         if not messagebox.askyesno("安装 JDK", "将下载 JDK %s 便携版到数据目录，不需要管理员，也不会改系统 PATH。安装包约 140~205MB，完成后 Maven / Gradle / Java 项目可直接用。继续？" % version, parent=self):
@@ -573,6 +612,126 @@ class Settings(tk.Toplevel):
             self.java_line.configure(text=text[:160], fg=theme.ERR)
             messagebox.showerror("Java 安装", text, parent=self)
         self.refresh_java()
+
+    def refresh_build(self):
+        if getattr(self, "build_busy", False):
+            return
+        try:
+            self.build_line.configure(text="构建工具：检查中…", fg=theme.DIM)
+        except Exception:
+            return
+
+        def work(cancel):
+            try:
+                data = {"maven": buildtools.installed("maven"), "gradle": buildtools.installed("gradle")}
+                self.app.q.put(("settings_build", {"win": self, "data": data}))
+            except Exception as e:
+                self.app.q.put(("settings_build", {"win": self, "err": str(e)[:160]}))
+        self.app.tasks.spawn("settings_build:%d" % id(self), work, exclusive=True)
+
+    def show_build(self, data=None, err=""):
+        if err:
+            self.build_line.configure(text="构建工具：检查失败 %s" % err, fg=theme.ERR)
+            return
+        data = data or {}
+        maven = data.get("maven") or []
+        gradle = data.get("gradle") or []
+        parts = []
+        if maven:
+            parts.append("Maven %s" % maven[0].get("version"))
+        else:
+            parts.append("Maven 未安装")
+        if gradle:
+            parts.append("Gradle %s" % gradle[0].get("version"))
+        else:
+            parts.append("Gradle 未安装")
+        text = "构建工具 · " + " · ".join(parts)
+        if maven or gradle:
+            self.build_line.configure(text=text, fg=theme.ACCENT)
+        elif os.name == "nt":
+            self.build_line.configure(text=text + "；需要时点右侧安装，依赖 JDK", fg=theme.WARN)
+        else:
+            self.build_line.configure(text=text + "；当前系统请用系统包管理器", fg=theme.DIM)
+
+    def install_build(self, kind):
+        label = "Maven" if kind == "maven" else "Gradle"
+        version = buildtools.MAVEN_FALLBACK[0] if kind == "maven" else buildtools.GRADLE_FALLBACK[0]["version"]
+        if self.build_busy:
+            self.app.toast("已经有构建工具安装任务在跑")
+            return
+        if self.boot_busy or self.py_busy or self.node_busy or self.java_busy:
+            self.app.toast("先等当前运行时安装结束")
+            return
+        size = "约 9MB" if kind == "maven" else "约 135MB"
+        if not messagebox.askyesno("安装 " + label, "将把 %s %s 便携版装到数据目录（%s），需要 JDK，不需要管理员，也不会改系统 PATH。继续？" % (label, version, size), parent=self):
+            return
+        self.build_busy = True
+        self.build_cancel.clear()
+        try:
+            self.maven_install_btn.configure(state="disabled")
+            self.gradle_install_btn.configure(state="disabled")
+            self.build_cancel_btn.configure(state="normal")
+        except Exception:
+            pass
+        self.build_line.configure(text="构建工具：准备下载 %s %s…" % (label, version), fg=theme.ACCENT)
+        self.build_bar["value"] = 0
+
+        def work(cancel):
+            def progress(stage, pct, text):
+                self.ui(lambda: self.build_progress(stage, pct, text))
+            res = {"ok": False, "text": "安装任务异常结束"}
+            try:
+                res = buildtools.install(kind, version, on_progress=progress, cancel=self.build_cancel)
+            except Exception as e:
+                res = {"ok": False, "text": "安装任务失败：%s" % e}
+            finally:
+                self.ui(lambda: self.build_done(res, kind))
+
+        task = self.app.tasks.spawn("build_install", lambda cancel: work(cancel), exclusive=True)
+        if task is None:
+            self.build_busy = False
+            self.build_cancel_btn.configure(state="disabled")
+            self.maven_install_btn.configure(state="normal")
+            self.gradle_install_btn.configure(state="normal")
+            self.app.toast("已有构建工具任务在跑")
+
+    def build_progress(self, stage, pct, text):
+        try:
+            self.build_bar["value"] = max(0, min(100, int(pct or 0)))
+            self.build_line.configure(text="构建工具：%s · %s%%" % (str(text or stage)[:80], int(pct or 0)), fg=theme.ACCENT if stage in ("download", "install", "done") else theme.DIM)
+        except Exception:
+            pass
+
+    def cancel_build(self):
+        if not self.build_busy:
+            return
+        self.build_cancel.set()
+        self.build_cancel_btn.configure(state="disabled")
+        self.build_line.configure(text="构建工具：已发出取消请求；当前下载分块结束后停止", fg=theme.DIM)
+
+    def build_done(self, res, kind=""):
+        self.build_busy = False
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        try:
+            self.build_cancel_btn.configure(state="disabled")
+            self.maven_install_btn.configure(state="normal")
+            self.gradle_install_btn.configure(state="normal")
+        except Exception:
+            pass
+        text = (res or {}).get("text") or "安装结束"
+        if (res or {}).get("ok"):
+            self.build_line.configure(text=text[:160], fg=theme.ACCENT)
+            self.app.toast(text[:120])
+        elif "已取消" in text:
+            self.build_line.configure(text="构建工具：已取消安装", fg=theme.DIM)
+        else:
+            self.build_line.configure(text=text[:160], fg=theme.ERR)
+            messagebox.showerror("构建工具安装", text, parent=self)
+        self.refresh_build()
 
     def refresh_node(self):
         if getattr(self, "node_busy", False):

@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 
-VERSION = "1.14.34"
+VERSION = "1.14.35"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -74,6 +74,8 @@ def selftest(with_ui=False):
                 raise RuntimeError("环境页 Go 状态控件缺失")
             if not st.java_line.winfo_exists() or not st.java_install_btn.winfo_exists():
                 raise RuntimeError("环境页 Java 管理控件缺失")
+            if not st.build_line.winfo_exists() or not st.maven_install_btn.winfo_exists() or not st.gradle_install_btn.winfo_exists():
+                raise RuntimeError("环境页构建工具控件缺失")
             st.destroy()
             app.open_search()
             app.update_idletasks()

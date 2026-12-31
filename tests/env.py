@@ -47,7 +47,7 @@ def main():
         script = pythonenv.run(file=path, args=["中文参数"])
         ck("python.run_file", script["ok"] and "arg=中文参数" in script["text"], script)
         ck("python.run_bad_version", pythonenv.run(code="print(1)", version="2.7")["ok"] is False)
-    ck("tools.total", len(tools.TOOLS) == 105, len(tools.TOOLS))
+    ck("tools.total", len(tools.TOOLS) == 111, len(tools.TOOLS))
     env = tools.run("env_status", {}, cfg=Store(path=os.path.join(tempfile.mkdtemp(), "config.json")))
     ck("env.status", env["ok"] and "Python" in env["text"] and "Node.js" in env["text"] and "Git" in env["text"] and "Go" in env["text"] and "Java" in env["text"], env)
     calls = []

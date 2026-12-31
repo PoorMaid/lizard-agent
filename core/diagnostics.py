@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 
-from . import asr, git as gitlib, gitenv, goenv, javaenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
+from . import asr, buildtools, git as gitlib, gitenv, goenv, javaenv, mcp, nodeenv, plugins, providers, pythonenv, screen, skills, tools, voice
 from .config import ROOT, ensure_dirs
 
 
@@ -141,6 +141,15 @@ def run(cfg):
             rows.append(_row("Java", "warn", "未检测到；Java / Maven / Gradle 项目需要它", "设置 → 环境 一键补齐，或 java_install()"))
     except Exception as e:
         rows.append(_row("Java", "warn", str(e)[:180], "设置 → 环境 可重新检测"))
+    for kind, label, hint in (("maven", "Maven", "需要时用 maven_install()"), ("gradle", "Gradle", "需要时用 gradle_install()")):
+        try:
+            tools_rows = buildtools.installed(kind)
+            if tools_rows:
+                rows.append(_row(label, "ok", "%s · %s" % (tools_rows[0].get("version") or "?", tools_rows[0].get("source") or "-"), "Java 项目可直接用"))
+            else:
+                rows.append(_row(label, "warn", "未检测到（按需，不影响其他项目）", hint))
+        except Exception as e:
+            rows.append(_row(label, "warn", str(e)[:180], "设置 → 环境 可重新检测"))
     try:
         ps = plugins.stats(cfg)
         status = "ok" if ps.get("bad", 0) == 0 else "warn"

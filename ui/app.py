@@ -14,7 +14,7 @@ from core.logs import LOG
 from core import appcontrol, capabilities, commands, context
 from core import checkpoints as cplib
 from core import hooks as hookslib
-from core import gitenv, goenv, javaenv, nodeenv, pythonenv
+from core import buildtools, gitenv, goenv, javaenv, nodeenv, pythonenv
 from core import rules as ruleslib
 from core import skills as skillslib
 from core import schedule as schedlib
@@ -80,6 +80,10 @@ class App(tk.Tk):
             pass
         try:
             javaenv.activate()
+        except Exception:
+            pass
+        try:
+            buildtools.activate()
         except Exception:
             pass
         self.voice = voicelib.bind(self.cfg)
@@ -1725,6 +1729,13 @@ class App(tk.Tk):
             try:
                 if win is not None and win.winfo_exists():
                     win.show_java(payload.get("rows"), payload.get("err") or "")
+            except Exception:
+                pass
+        elif kind == "settings_build":
+            win = payload.get("win")
+            try:
+                if win is not None and win.winfo_exists():
+                    win.show_build(payload.get("data"), payload.get("err") or "")
             except Exception:
                 pass
         elif kind == "mic_text":

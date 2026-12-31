@@ -132,7 +132,7 @@ def detect(root=""):
         elif mvn:
             items.append(_item("Maven 依赖", "pom.xml", "mvnw" if mvn_wrapper else "maven", [mvn, "-q", "-DskipTests", "dependency:resolve"]))
         else:
-            notes.append("pom.xml 需要 Maven；项目里有 mvnw 会自动用，没有就装 Maven")
+            notes.append("pom.xml 需要 Maven；项目里有 mvnw 会自动用，没有就 maven_install")
     gradle_wrapper = _wrapper(root, "gradlew.bat", "gradlew")
     gradle = gradle_wrapper or _which("gradle.bat", "gradle")
     if os.path.isfile(os.path.join(root, "build.gradle")) or os.path.isfile(os.path.join(root, "build.gradle.kts")):
@@ -141,7 +141,7 @@ def detect(root=""):
         elif gradle:
             items.append(_item("Gradle 依赖", "build.gradle", "gradlew" if gradle_wrapper else "gradle", [gradle, "dependencies", "--quiet"]))
         else:
-            notes.append("build.gradle 需要 Gradle；项目里有 gradlew 会自动用，没有就装 Gradle")
+            notes.append("build.gradle 需要 Gradle；项目里有 gradlew 会自动用，没有就 gradle_install")
     bundle = _which("bundle.bat", "bundle")
     if os.path.isfile(os.path.join(root, "Gemfile")):
         if bundle:

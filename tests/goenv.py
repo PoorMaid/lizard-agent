@@ -84,7 +84,7 @@ def main():
     ck("go.tools", all(x in tools.TOOLS for x in ("go_versions", "go_list", "go_install")))
     ck("go.group", all(x in toolgroups.GROUPS["系统"] for x in ("go_versions", "go_list", "go_install")))
     ck("go.policy", "go_install" in policy.ALWAYS_ASK)
-    ck("go.total", len(tools.TOOLS) == 105, len(tools.TOOLS))
+    ck("go.total", len(tools.TOOLS) == 111, len(tools.TOOLS))
     if FAILED:
         print("失败 %d 项" % len(FAILED))
         return 1

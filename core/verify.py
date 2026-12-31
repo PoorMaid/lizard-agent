@@ -161,12 +161,12 @@ def _java(root, available):
         mvn = _cmd(wrapper) if wrapper else _bin(("mvn", "mvn.cmd"), available)
         if mvn:
             return [{"cmd": "%s -q test" % mvn, "kind": "test", "source": "mvnw" if wrapper else "pom.xml"}], ["Maven 项目"]
-        return [], ["Maven 项目（没找到 mvn/mvnw）"]
+        return [], ["Maven 项目（没找到 mvn/mvnw，可用 maven_install）"]
     wrapper = _wrapper(root, "gradlew.bat", "gradlew")
     gradle = _cmd(wrapper) if wrapper else _bin(("gradle", "gradle.bat"), available)
     if gradle:
         return [{"cmd": "%s test" % gradle, "kind": "test", "source": "gradlew" if wrapper else "build.gradle"}], ["Gradle 项目"]
-    return [], ["Gradle 项目（没找到 gradle/gradlew）"]
+    return [], ["Gradle 项目（没找到 gradle/gradlew，可用 gradle_install）"]
 
 
 def _dotnet(root, available):

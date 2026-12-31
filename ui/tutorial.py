@@ -256,7 +256,7 @@ AI 的话念出来（在线合成，失败自动回退）
 AI 也能直接操作：
 · config_get 看公开配置或单项，key/Cookie/token 自动打码；config_set 改一项并保存；config_reset 恢复默认。
 · app_action 打开设置、环境、数据目录、日志，刷新界面或弹提示。
-· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；node_list / node_versions / node_install 管 Node；git_list / git_versions / git_install 管 Git；go_list / go_versions / go_install 管 Go；java_list / java_versions / java_install 管 Java；env_status 一次看五项全貌，要一次装齐缺的就用 env_bootstrap。
+· python_list 看已装 Python，python_versions 看可安装版本，python_install(version="3.13") 安装；node_list / node_versions / node_install 管 Node；git_list / git_versions / git_install 管 Git；go_list / go_versions / go_install 管 Go；java_list / java_versions / java_install 管 Java；env_status 一次看五项核心运行时，并单独看 Maven / Gradle 构建工具状态；要一次装齐五项核心运行时就用 env_bootstrap。
 · 装好后 python_run 能直接运行代码或脚本：code/file 二选一，可带 args、cwd、timeout；不传 version 用最新已装版。
 · 项目依赖：deps_scan 先看 requirements.txt / package.json / go.mod / Cargo.toml / pom.xml / build.gradle / Gemfile / composer.json 会执行什么，deps_install 逐条装；缺运行时先装运行时，不猜包管理器。
 · 改配置和装 Python 会弹确认；拒绝就说明影响，不要绕开。"""),
@@ -460,6 +460,13 @@ MCP 资源
 · 回滚会覆盖当前内容，之后的手工修改会丢；命令 /checkpoint restore 检查点id [文件]。
 · 单文件超过 16MB 或单检查点超过 64MB 会标「太大未备份」，这部分回滚不了；全部检查点默认最多占 512MB，超了先淘汰最旧的。
 · 检查点页会显示「可回滚 n/m」和备份占用；顶部「删这个」只删这条记录与备份，不动文件，命令是 /checkpoint drop 检查点id。"""),
+    ("buildtools", "28. Maven / Gradle 构建工具", """Java 项目不一定带 mvnw / gradlew；干净电脑上只有 JDK 时，还需要 Maven 或 Gradle 才能构建。
+· 设置 → 环境 → 「构建工具 · Maven/Gradle」：点「安装 Maven」或「安装 Gradle」；默认装当前最新稳定版，便携解压到 %APPDATA%\\LizardAgent\\runtime，不需要管理员，不改系统 PATH。
+· Maven 约 9MB，优先 dlcdn 官方，失败切阿里云 / 华为云；官方 .sha512 动态校验。Gradle 约 135MB，优先 services.gradle.org，失败切腾讯云 / 华为云；用官方 SHA256 校验。
+· 两个都依赖 JDK：没装 JDK 会先提示，不会盲装；装好后自动设置 MAVEN_HOME / GRADLE_HOME 并把 bin 加入当前软件 PATH。
+· 项目里有 mvnw / gradlew 时仍然优先项目包装器；没有包装器时才用这里的便携版本，不会覆盖项目自己的版本。
+· AI 也能直接调用：maven_list / maven_versions / maven_install、gradle_list / gradle_versions / gradle_install；安装动作默认逐次确认。
+· env_status 会单独列出构建工具状态；「一键补齐」只补 Python / Node.js / Git / Go / Java 五项核心运行时，不默认下载 135MB 的 Gradle。"""),
 ]
 
 

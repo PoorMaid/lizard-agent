@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "proc", "deps")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -46,12 +46,14 @@ jobs:
           python -c "import sys; from core import goenv; r=goenv.install('1.27.5'); print(r); sys.exit(0 if r.get('ok') else 1)"
           if (Test-Path runtime/go) { Remove-Item -Recurse -Force runtime/go }
 
-      - name: java runtime smoke
+      - name: java maven gradle runtime smoke
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          python -c "import sys; from core import javaenv; r=javaenv.install('21'); print(r); sys.exit(0 if r.get('ok') else 1)"
+          python -c "import sys; from core import javaenv, buildtools; a=javaenv.install('21'); print(a); b=buildtools.install('maven','3.10.3'); print(b); c=buildtools.install('gradle','9.9.4'); print(c); sys.exit(0 if a.get('ok') and b.get('ok') and c.get('ok') else 1)"
           if (Test-Path runtime/java) { Remove-Item -Recurse -Force runtime/java }
+          if (Test-Path runtime/maven) { Remove-Item -Recurse -Force runtime/maven }
+          if (Test-Path runtime/gradle) { Remove-Item -Recurse -Force runtime/gradle }
 
       - name: build
         run: |
@@ -82,16 +84,16 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.34
+            蜥蜴AI Agent · Windows 单文件版 v1.14.35
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 新增 Java / JDK 便携运行时：java_versions / java_list / java_install，默认 Temurin JDK 21，也可装 17 / 25
-            - JDK 优先 Adoptium 官方 API，下载失败自动切华为云 OpenJDK 21.0.2；官方包校验 SHA256，解压后实测 java -version
-            - 装好后自动设置 JAVA_HOME 并把 bin 前置到当前软件 PATH；javac、java、Maven、Gradle 项目可直接用
-            - env_status / env_bootstrap 扩到 Python / Node.js / Git / Go / Java 五项，设置页环境区新增 Java 状态与版本下拉；只补缺失项
-            - 项目里有 mvnw / gradlew 时，deps_scan、deps_install 与 project_check 优先使用项目包装器，不再强制全局 Maven / Gradle
-            - Java 不在时给出明确安装提示；项目依赖仍按固定包管理器命令逐条执行并汇总
-            - 内置工具 105 个；Windows 构建先跑 27 套回归，再跑 exe 自检、Go/JDK 实机安装冒烟与启动冒烟
+            - 新增 Maven / Gradle 便携构建工具：maven_versions / maven_list / maven_install、gradle_versions / gradle_list / gradle_install
+            - Maven 优先 dlcdn 官方，失败切阿里云 / 华为云，动态校验官方 .sha512；Gradle 优先 services.gradle.org，失败切腾讯云 / 华为云，校验官方 SHA256
+            - 两者装到数据目录、不需要管理员，自动设置 MAVEN_HOME / GRADLE_HOME 并把 bin 前置到当前软件 PATH；依赖 JDK，没装会先提示
+            - 设置页环境区新增「构建工具 · Maven/Gradle」状态行、安装与取消按钮、进度条；--selftest-ui 增加控件检查
+            - 项目里有 mvnw / gradlew 时仍优先项目包装器，不覆盖项目自己的构建工具；没有包装器时才用便携版本
+            - env_status 单独列出构建工具状态；env_bootstrap 仍只补 Python / Node.js / Git / Go / Java 五项核心运行时，不默认下载 135MB 的 Gradle
+            - 内置工具 111 个；Windows 构建先跑 28 套回归，再跑 exe 自检、Go/JDK/Maven/Gradle 实机安装冒烟与启动冒烟
             - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认

@@ -1107,6 +1107,30 @@ def java_install(version="", cfg=None):
     return javaenv.install(version)
 
 
+def maven_versions(limit=12):
+    return appcontrol.maven_versions(limit)
+
+
+def maven_list():
+    return appcontrol.maven_list()
+
+
+def maven_install(version="", cfg=None):
+    return appcontrol.maven_install(version)
+
+
+def gradle_versions(limit=12):
+    return appcontrol.gradle_versions(limit)
+
+
+def gradle_list():
+    return appcontrol.gradle_list()
+
+
+def gradle_install(version="", cfg=None):
+    return appcontrol.gradle_install(version)
+
+
 def env_status():
     return appcontrol.env_status()
 
@@ -1229,7 +1253,13 @@ TOOLS = {
     "java_versions": {"desc": "列出 Adoptium Temurin JDK 可安装的 Windows 版本（默认 21/17/25，含镜像回退），参数 limit", "risky": False, "fn": java_versions, "args": "limit"},
     "java_list": {"desc": "检测本机 Java/JDK 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": java_list, "args": ""},
     "java_install": {"desc": "安装 Temurin JDK 便携运行时到数据目录，不需要管理员；version 可写 21、17、25 或完整版本，不填装 21", "risky": True, "fn": java_install, "args": "version"},
-    "env_status": {"desc": "一次性汇总 Python / Node.js / Git / Go / Java 的版本、路径和来源，并指出缺少什么该怎么装", "risky": False, "fn": env_status, "args": ""},
+    "maven_versions": {"desc": "列出 Apache Maven 可安装的 Windows 版本，参数 limit", "risky": False, "fn": maven_versions, "args": "limit"},
+    "maven_list": {"desc": "检测本机 Maven 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": maven_list, "args": ""},
+    "maven_install": {"desc": "安装 Maven 便携运行时到数据目录；需要 JDK，version 可写 3.10 或 3.10.3，不填装最新", "risky": True, "fn": maven_install, "args": "version"},
+    "gradle_versions": {"desc": "列出 Gradle 稳定版可安装的 Windows 版本，参数 limit", "risky": False, "fn": gradle_versions, "args": "limit"},
+    "gradle_list": {"desc": "检测本机 Gradle 版本、路径与来源（便携版/系统/PATH）", "risky": False, "fn": gradle_list, "args": ""},
+    "gradle_install": {"desc": "安装 Gradle 便携运行时到数据目录；需要 JDK，version 可写 9 或 9.9.4，不填装最新", "risky": True, "fn": gradle_install, "args": "version"},
+    "env_status": {"desc": "一次性汇总 Python / Node.js / Git / Go / Java 五项核心运行时，并单独列出 Maven / Gradle 构建工具的版本、路径和来源", "risky": False, "fn": env_status, "args": ""},
     "env_bootstrap": {"desc": "一键补齐缺失的 Python / Node.js / Git / Go / Java 运行时（只装缺的，已就绪的不动）；需要联网，安装包都走官方源与国内镜像回退", "risky": True, "fn": env_bootstrap, "args": ""},
     "deps_scan": {"desc": "扫描项目依赖文件（requirements.txt、package.json、go.mod、Cargo.toml、.sln、pom.xml、build.gradle、Gemfile、composer.json）并列出将执行的安装命令，不安装", "risky": False, "fn": deps_scan, "args": "path"},
     "deps_install": {"desc": "按 deps_scan 的计划安装项目依赖，逐条执行固定命令并汇总输出；缺失运行时会提示先装运行时；高风险，执行前确认", "risky": True, "fn": deps_install, "args": "path, timeout"},

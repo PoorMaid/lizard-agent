@@ -4,7 +4,7 @@ import os
 import platform
 import sys
 
-from . import components, gitenv, goenv, javaenv, nodeenv, pythonenv
+from . import buildtools, components, gitenv, goenv, javaenv, nodeenv, pythonenv
 from .config import CFG_PATH, DEFAULTS, LOG_DIR, ROOT
 from .logs import LOG
 
@@ -288,6 +288,12 @@ def app_info():
         data["java"] = (javas[0]["version"] + " " + javas[0]["path"]) if javas else "未检测到"
     except Exception as e:
         data["java"] = "检查失败：%s" % str(e)[:80]
+    for kind, key in (("maven", "maven"), ("gradle", "gradle")):
+        try:
+            rows = buildtools.installed(kind)
+            data[key] = (rows[0]["version"] + " " + rows[0]["path"]) if rows else "未检测到"
+        except Exception as e:
+            data[key] = "检查失败：%s" % str(e)[:80]
     return {"ok": True, "text": json.dumps(data, ensure_ascii=False, indent=1)}
 
 
@@ -384,6 +390,38 @@ def java_install(version="", cfg=None):
     return javaenv.install(version)
 
 
+def maven_versions(limit=12):
+    rows = buildtools.maven_versions(limit)
+    if not rows:
+        return {"ok": False, "text": "没有取到 Maven 版本列表；检查网络，或直接用 maven_install(\"3.10.3\") 指定版本。"}
+    return {"ok": True, "text": "可用 Maven 版本：\n" + "\n".join("- " + x["version"] for x in rows) + "\n安装用 maven_install(version=\"3.10.3\")，不填装最新版。"}
+
+
+def maven_list():
+    rows = buildtools.installed("maven")
+    return {"ok": True, "text": buildtools.brief(rows, "Maven")}
+
+
+def maven_install(version="", cfg=None):
+    return buildtools.maven_install(version)
+
+
+def gradle_versions(limit=12):
+    rows = buildtools.gradle_versions(limit)
+    if not rows:
+        return {"ok": False, "text": "没有取到 Gradle 版本列表；检查网络，或直接用 gradle_install(\"9.9.4\") 指定版本。"}
+    return {"ok": True, "text": "可用 Gradle 版本：\n" + "\n".join("- " + x["version"] for x in rows) + "\n安装用 gradle_install(version=\"9.9.4\")，不填装最新版。"}
+
+
+def gradle_list():
+    rows = buildtools.installed("gradle")
+    return {"ok": True, "text": buildtools.brief(rows, "Gradle")}
+
+
+def gradle_install(version="", cfg=None):
+    return buildtools.gradle_install(version)
+
+
 def env_status():
     groups = (
         ("Python", pythonenv.installed(), 'python_install(version="3.13")'),
@@ -404,7 +442,17 @@ def env_status():
     if missing:
         lines.append("缺少：" + "；".join(missing) + "。安装后会加入当前软件 PATH。")
     else:
-        lines.append("五种外部运行时都已就绪；软件本身仍可独立运行。")
+        lines.append("五种核心外部运行时都已就绪；软件本身仍可独立运行。")
+    try:
+        lines.append("Java 构建工具（按需，不在一键补齐里）：")
+        for kind, label, hint in (("maven", "Maven", "maven_install(version=\"3.10.3\")"), ("gradle", "Gradle", "gradle_install(version=\"9.9.4\")")):
+            rows = buildtools.installed(kind)
+            if rows:
+                lines.append("- %s：%s  %s  [%s]" % (label, rows[0].get("version") or "?", rows[0].get("path") or "", rows[0].get("source") or ""))
+            else:
+                lines.append("- %s：未安装；需要时用 %s" % (label, hint))
+    except Exception as e:
+        lines.append("Java 构建工具检查失败：%s" % str(e)[:80])
     return {"ok": True, "text": "\n".join(lines)}
 
 

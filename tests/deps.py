@@ -78,7 +78,7 @@ def main():
     ck("deps.tools", all(x in tools.TOOLS for x in ("deps_scan", "deps_install")))
     ck("deps.group", all(x in toolgroups.GROUPS["代码"] for x in ("deps_scan", "deps_install")))
     ck("deps.policy", "deps_install" in policy.ALWAYS_ASK)
-    ck("deps.total", len(tools.TOOLS) == 105, len(tools.TOOLS))
+    ck("deps.total", len(tools.TOOLS) == 111, len(tools.TOOLS))
     if FAILED:
         print("失败 %d 项" % len(FAILED))
         return 1
