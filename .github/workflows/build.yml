@@ -84,7 +84,7 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.15.1
+            蜥蜴AI Agent · Windows 单文件版 v1.15.2
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
@@ -95,7 +95,9 @@ jobs:
             - 透明图标体系：应用、对话、编队、设置、记忆、文件、站点、发送、附件、麦克风、教程、规则共 12 套，替换 Python 原生图标并打进 exe
             - 选择题修复：单选答完自动关闭并继续，多选点「选好了，继续」；支持 id/next 剧情式连续分支，最多 8 步；AI 教程同步写法
             - 站点分析导出：设置 → 站点库「导出分析」一键保存 31 个站点分级与依据
+            - 默认线路从 Agent123 切到 nokeep：Agent123 2026-12-31 下午 /chat/pre 改回流式噪声、不下发 conversation_id，旧签名链路失效
+            - 默认线路迁移：旧配置 provider=agent123 自动改 nokeep，编队主脑改 nokeep，Agent123 默认停用，最多 4 路可用线路
             - 连续分支顶部显示「已选：…」路径，选择题单选自动关闭、多选确认后关闭
-            - 站点库 31 个，直连 4 个（Agent123 / nokeep / chagpt.ai / gpt.me），其余按需登录 / 需浏览器 / 需梯子分级
+            - 站点库 31 个，直连 3 个（nokeep / chagpt.ai / gpt.me）+ Pollinations 引擎；Agent123 归入不可直连并写明原因
             - 内置工具 115 个；Windows 构建先跑 34 套回归，再跑 exe 自检与 Go/JDK/Maven/Gradle 实机安装冒烟
             - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认

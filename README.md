@@ -1,13 +1,13 @@
 # 蜥蜴AI Agent
 
-最新版本：v1.15.1（Windows 单文件 exe，GitHub Actions 构建，含 nokeep 工作量证明直连、五站点并行编队、岗位子 AI 与岗位手册、透明图标、单选自动关闭与剧情分支、连续分支已选路径、站点分析导出、WinRT OCR、PIL 截屏、离线语音识别、文件检查点回滚、会话全文搜索、工作区文件面板、Python / Node.js / Go / Java / Maven / Gradle 运行时与国内镜像回退）
+最新版本：v1.15.2（Windows 单文件 exe，GitHub Actions 构建，含 nokeep 工作证明直连、默认线路整改、四路并行编队、岗位子 AI 与岗位手册、透明图标、单选自动关闭与剧情分支、连续分支已选路径、站点分析导出、WinRT OCR、PIL 截屏、离线语音识别、文件检查点回滚、会话全文搜索、工作区文件面板、Python / Node.js / Go / Java / Maven / Gradle 运行时与国内镜像回退）
 
 Windows 桌面上的本地智能体：界面完全自绘，模型跑在后台线路（免登录线路或网页注入），你能看到它每一步在做什么，也能让它直接动这台电脑的文件、命令、屏幕与记忆。
 
 ## 特性
 
-- **免登录可用**：默认线路 Agent123（`https://agent123.codenews.cc/`，模型 `auto`），游客 token 直连；nokeep 首次返回 402 时自动解 PBKDF2 题并带 `x-freeguard` 重试，不再卡 403；失败自动换 chagpt.ai / gpt.me / Pollinations。
-- **可插拔线路**：内置 Agent123、nokeep、chagpt.ai、gpt.me、Pollinations 五条免登录直连，另有任意 OpenAI 兼容接口与「网页注入」。设置 → 站点库把安卓同源 31 个站点按直连 / 需登录 / 需浏览器 / 需梯子分级列清。
+- **免登录可用**：默认线路 nokeep（`https://nokeep.ai/`，模型 `auto`），首次 402 自动解 PBKDF2 题并带 `x-freeguard` 重试，直接出 SSE；失败自动换 chagpt.ai / gpt.me / Pollinations。
+- **可插拔线路**：内置 nokeep、chagpt.ai、gpt.me、Pollinations 四条免登录直连，另有任意 OpenAI 兼容接口与「网页注入」。Agent123 2026-12-31 下午改版后 `/chat/pre` 只回流式噪声、不再下发会话 id，已默认停用并保留为可诊断的失效线路。设置 → 站点库把安卓同源 31 个站点按直连 / 需登录 / 需浏览器 / 需梯子分级列清。
 - **全流程可见**：右栏「步骤」逐条显示模型思考、工具调用、结果、重试；「工作流」把一轮任务画成树；「日志」是底层记录。
 - **文件面板**：右栏「文件」按工作目录懒加载列目录，双击文件直接附到输入栏，Ctrl/Shift 多选可批量附加；顶部搜索框递归搜文件名（跳过 .git/node_modules，8 秒或 300 条上限），右键复制路径/用系统打开，改工作目录自动跟随。
 - **真工具（115 个）**：列目录、分段读文件、写文件、精确改文件、复制/移动文件或目录、zip 打包/解压/列表、文件哈希、正则搜目录、目录树、查路径存在、建目录、读 Word/PDF 正文、执行命令、持久终端、读写剪贴板、截屏 + 系统 OCR 读屏、抓网页、调 HTTP 接口、打开程序、读日志、按关键词查日志、写检索记忆、念出文字、生成语音 mp3、音频转文字、文生图、问另一个引擎要第二意见、派只读子代理、跑流程图、批量提问、画仓库地图、管固定记忆、连 MCP 外接服务、读 MCP 资源、跑项目校验、建定时任务、查本地插件、查最新版本、读图片文字、检查点差异预览与单条删除、Git 状态/差异/提交/历史、Git 版本探测/检测/一键安装、Go 版本探测/检测/一键安装、Java 版本探测/检测/一键安装、Maven 版本探测/检测/一键安装、Gradle 版本探测/检测/一键安装、运行环境总览（Python/Node/Git/Go/Java 一次看清缺什么）、缺失运行时一键补齐、项目依赖扫描与安装、读写软件配置、软件界面动作、检测/一键安装 Python、用指定版本运行代码或脚本、检测/一键安装 Node.js 便携运行时、用 Node 运行 JS、查看/安装/删除按需组件。
@@ -129,7 +129,7 @@ lizard-agent/
 │  ├─ config.py             配置（类型化读取 / 迁移 / 校验）+ 会话存储（搜索/改名/导出）
 │  ├─ logs.py               环形日志 + 文件轮转
 │  ├─ memory.py             本地记忆（事实 + 摘要 + 检索）
-│  ├─ providers.py          线路：Agent123 / nokeep / Pollinations / OpenAI 兼容 / 网页注入
+│  ├─ providers.py          线路：nokeep / chagpt / gptme / Pollinations / OpenAI 兼容 / 网页注入（Agent123 保留诊断）
 │  ├─ runner.py             重试退避 / 限速 / 长度裁剪
 │  ├─ sites.py              安卓同源 31 个站点目录、分级与直连映射
 │  ├─ proofwork.py          PBKDF2 工作量证明求解与 x-freeguard 头
@@ -235,10 +235,9 @@ lizard-agent/
 
 | 引擎 | 后端模型 | 登录 | 备注 |
 |---|---|---|---|
-| Agent123 | auto 自动分配 | 免 | 游客 token + HMAC 签名直连，0.4~1s；额度或改版时自动换线 |
 | chagpt.ai | google/gemini-2.5-flash-lite | 免 | `POST /api/chat` SSE，2~4s，有 IP 限流 429 |
 | gpt.me | deepseek-v4.1-flash | 免 | 需 `model=gpt-6-1-terra` 或 `gpt-6-luna`，credits 递减 |
-| nokeep | auto | 免 | 402 工作量证明 → x-freeguard → SSE，3~4s |
+| nokeep | auto | 免 | 402 工作量证明 → x-freeguard → SSE，3~5s；默认线路 |
 | Pollinations | openai-fast | 免 | 不限次，长提示首调可能排队 |
 
 调度：失败自动换引擎、429 进冷却（15s 起逐次加倍）、合并用当前最健康引擎。站点可用性完整实测见 `docs/站点可用性.md`。

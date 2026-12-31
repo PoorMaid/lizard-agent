@@ -28,7 +28,7 @@ def main():
     header = proofwork.header({"challenge": challenge, "solution": sol})
     ck("proof.header", header and "=" not in header and len(header) > 40)
     ck("engines.nokeep", engines.PRESETS.get("nokeep", {}).get("kind") == "nokeep")
-    ck("engines.order", "nokeep" in engines.ORDER and engines.ORDER[0] == "agent123")
+    ck("engines.order", "nokeep" in engines.ORDER and engines.ORDER[0] == "nokeep" and engines.ORDER[-1] == "agent123")
     print("全部通过" if not FAILS else "失败 %d 项" % len(FAILS))
     return 0 if not FAILS else 1
 

@@ -28,7 +28,7 @@ CHAPTERS = [
     ("start", "2. 快速开始", """蜥蜴AI Agent 是本地桌面智能体：界面完全自绘，模型跑在后台线路里，你只面对这一个窗口。
 
 第一次用
-1) 顶栏线路默认「Agent123 免登录」，模型 auto，打开就能聊，不用注册；不行会自动换到 chagpt / gpt.me / Pollinations。
+1) 顶栏线路默认「nokeep 免登录」，模型 auto，打开就能聊，不用注册；不行会自动换到 chagpt / gpt.me / Pollinations。
 2) 下方输入框说要做什么，Enter 发送，Shift+Enter 换行。
 3) 右栏「步骤」看它每一步在想什么、调了什么工具、结果如何。
 4) 「工作流」是整轮任务的树状过程，「日志」是底层运行记录。
@@ -38,7 +38,7 @@ CHAPTERS = [
 · 把桌面「临时」文件夹里的 .log 按修改时间列一下
 · 这段报错查一下原因：<粘贴报错>
 
-换线路：设置 → 引擎，可选 Agent123 / nokeep / chagpt.ai / gpt.me / Pollinations，也能填任意 OpenAI 兼容接口或走网页注入；设置 → 站点库可看安卓同源 31 个站点。 """),
+换线路：设置 → 引擎，可选 nokeep / chagpt.ai / gpt.me / Pollinations，也能填任意 OpenAI 兼容接口或走网页注入；Agent123 改版失效已停用；设置 → 站点库可看安卓同源 31 个站点。 """),
     ("tools", "3. 能力与工具", """智能体能用的动作都是工具，模型自己选，每一步在「步骤」里可见。
 
 文件
@@ -178,8 +178,7 @@ OCR 不可用
 3) 发一句话，比如「给我一套 Windows 自动备份方案」。编队页会先出现拆解清单，随后几路同时出字。
 
 内置四个免费免登录引擎（都实测过，2026-12-31）
-· Agent123    游客 token + HMAC 签名直连 /chat/completions，auto 自动分配，约 0.4~1 秒；额度或改版时自动换线
-· nokeep      402 工作量证明 → x-freeguard → SSE，约 3~4 秒，免登录
+· nokeep      402 工作量证明 → x-freeguard → SSE，约 3~5 秒，免登录；默认线路
 · chagpt.ai   POST /api/chat 直接出 SSE，约 2 秒，system 角色有效
 · gpt.me      需带 model=gpt-6-1-terra（或 gpt-6-luna），约 2 秒，每轮 credits 递减
 · Pollinations 模型 openai-fast，不限次，长提示词首调可能排队几十秒
@@ -487,7 +486,7 @@ MCP 资源
     ("sites", "30. 站点库：安卓同源 31 个站点", """设置 → 站点库，把安卓端「蜥蜴AI」的 31 个站点搬到桌面，左侧列表、右侧说明，一个站一行。
 
 状态怎么看
-· 直连可用：桌面内置真实接口，选中后点「设为线路」就能聊。当前是 Agent123、nokeep、chagpt.ai、gpt.me 四个。
+· 直连可用：桌面内置真实接口，选中后点「设为线路」就能聊。当前是 nokeep、chagpt.ai、gpt.me 三个；Agent123 2026-12 改版失效，已停用。
 · 需浏览器登录 / 注入：站点有对话页，但接口要登录态或站点票据；点「打开站点」登录，再把请求填到「网页注入」。
 · 需登录：豆包、Kimi、千问、元宝、DeepSeek、智谱、文心、混元等，桌面不内置 Cookie，登录后走网页注入。
 · nokeep：免登录直连，接口会先回 402 工作量证明题，软件自动解出 x-freeguard 再重试；不用你开浏览器。

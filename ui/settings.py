@@ -85,9 +85,9 @@ class Settings(tk.Toplevel):
         row = theme.frame(p)
         row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(theme.px(8), theme.px(4)))
         theme.label(row, "线路", "h2").pack(side="left", padx=(0, theme.px(10)))
-        for key, txt in (("agent123", "Agent123"), ("nokeep", "nokeep"), ("chagpt", "chagpt.ai"), ("gptme", "gpt.me"), ("pollinations", "Pollinations"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
+        for key, txt in (("nokeep", "nokeep"), ("chagpt", "chagpt.ai"), ("gptme", "gpt.me"), ("pollinations", "Pollinations"), ("agent123", "Agent123（改版失效）"), ("custom", "OpenAI 兼容（自填）"), ("inject", "网页注入")):
             tk.Radiobutton(row, text=txt, value=key, variable=self.pvar, command=self.on_provider, bg=theme.PANEL, fg=theme.TEXT, selectcolor=theme.PANEL2, activebackground=theme.PANEL, activeforeground=theme.ACCENT, font=theme.FONTS["small"], bd=0, highlightthickness=0).pack(side="left", padx=(0, theme.px(8)))
-        theme.label(p, "Agent123 / nokeep / chagpt / gpt.me / Pollinations 为免登录直连；nokeep 会自动解 PBKDF2 工作量证明并带 x-freeguard 重试，站点库可看 31 个站点的实测状态。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
+        theme.label(p, "nokeep / chagpt / gpt.me / Pollinations 免登录直连；nokeep 自动解 PBKDF2 工作量证明并带 x-freeguard 重试。Agent123 2026-12 改版后 /chat/pre 下发音噪，已默认停用；站点库可看 31 个站点的实测状态。", "tiny", fg=theme.DIM).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, theme.px(8)))
         self.model_e = field(p, "模型", 2, self.cfg.get("model"))
         theme.button(p, "拉列表", self.fetch_models, small=True).grid(row=2, column=2, sticky="w")
         theme.label(p, "温度", "small", fg=theme.SUB).grid(row=3, column=0, sticky="w", pady=theme.px(5))
@@ -1268,8 +1268,8 @@ class Settings(tk.Toplevel):
         self.destroy()
 
     def reset_engine(self):
-        self.pvar.set("agent123")
+        self.pvar.set("nokeep")
         self.model_e.delete(0, "end")
         self.model_e.insert(0, "auto")
         self.on_provider()
-        self.write_test("已切回 Agent123 免登录聚合，保存后生效")
+        self.write_test("已切回 nokeep 免登录直连，保存后生效")

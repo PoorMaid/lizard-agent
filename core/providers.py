@@ -378,6 +378,12 @@ class Codenews(BaseProvider):
             r = s.post(AGENT123_BASE + "/api/datasets/v1/datasets/chat/pre", data=json.dumps(body, ensure_ascii=False).encode("utf-8"), headers=headers, timeout=timeouts(cfg))
         except Exception as e:
             raise ProviderError(short_err(e), 0, True, "Agent123 会话初始化失败")
+        if "text/event-stream" in (getattr(r, "headers", {}) or {}).get("content-type", ""):
+            try:
+                r.close()
+            except Exception:
+                pass
+            raise ProviderError("Agent123 已改版：/chat/pre 直接回流式噪声，不下发会话 id", 200, True, "改用 nokeep / chagpt.ai / gpt.me")
         if r.status_code == 401:
             raise ProviderError("Agent123 游客 token 失效", 401, True, "自动刷新 token")
         if r.status_code != 200:

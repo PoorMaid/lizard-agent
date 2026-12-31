@@ -5,7 +5,7 @@ import time
 
 
 APP_NAME = "LizardAgent"
-CONFIG_VERSION = 12
+CONFIG_VERSION = 13
 ROOT = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
 SESSION_DIR = os.path.join(ROOT, "sessions")
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -15,7 +15,7 @@ MEM_PATH = os.path.join(ROOT, "memory.json")
 
 DEFAULTS = {
     "config_version": CONFIG_VERSION,
-    "provider": "agent123",
+    "provider": "nokeep",
     "model": "auto",
     "temperature": 0.6,
     "max_tokens": 2000,
@@ -52,11 +52,11 @@ DEFAULTS = {
     "mode": "solo",
     "fleet": {
         "enabled": True,
-        "max_workers": 5,
-        "lead": "agent123",
+        "max_workers": 4,
+        "lead": "nokeep",
         "roles": True,
         "engines": {
-            "agent123": {"on": True, "model": "auto"},
+            "agent123": {"on": False, "model": "auto"},
             "nokeep": {"on": True, "model": "auto"},
             "chagpt": {"on": True, "model": ""},
             "gptme": {"on": True, "model": "gpt-6-1-terra"},
@@ -205,9 +205,9 @@ class Store(object):
         temp = self.get_float("temperature", 0.6, 0.0, 2.0)
         self.set("temperature", round(temp, 2))
         if (self.get("provider") or "") not in ("agent123", "nokeep", "pollinations", "gptme", "chagpt", "custom", "inject"):
-            self.set("provider", "agent123")
+            self.set("provider", "nokeep")
             self.set("model", "auto")
-            issues.append("未知线路，已回到 Agent123")
+            issues.append("未知线路，已回到 nokeep")
         am = (self.get("approve_mode") or "").lower()
         if am and am not in ("strict", "auto", "yolo"):
             self.set("approve_mode", "strict")
@@ -276,6 +276,34 @@ class Store(object):
             if "agent123" not in en:
                 en["agent123"] = {"on": True, "model": "auto"}
                 changed.append("fleet.engines.agent123")
+        if ver < 13:
+            if (self.get("provider") or "") == "agent123":
+                self.data["provider"] = "nokeep"
+                self.data["model"] = "auto"
+                changed.append("provider.nokeep")
+            fe = self.get_dict("fleet")
+            if (fe.get("lead") or "") == "agent123" or not fe.get("lead"):
+                fe["lead"] = "nokeep"
+                changed.append("fleet.lead.nokeep")
+            try:
+                if int(fe.get("max_workers") or 0) > 4:
+                    fe["max_workers"] = 4
+                    changed.append("fleet.max_workers.4")
+            except Exception:
+                fe["max_workers"] = 4
+                changed.append("fleet.max_workers.4")
+            en = fe.get("engines")
+            if not isinstance(en, dict):
+                en = {}
+                fe["engines"] = en
+            a1 = en.get("agent123")
+            if not isinstance(a1, dict):
+                a1 = {"on": False, "model": "auto"}
+                en["agent123"] = a1
+                changed.append("fleet.engines.agent123")
+            elif a1.get("on"):
+                a1["on"] = False
+                changed.append("fleet.engines.agent123.off")
         if ver < 8:
             hk = self.data.get("hooks")
             if isinstance(hk, list):

@@ -16,15 +16,16 @@
 
 三、换线路
 设置 → 引擎：
-  · Agent123 免登录：默认，模型 auto，直连聚合接口，约 0.4~1 秒
+  · nokeep 免登录：默认，模型 auto，首次自动解 PBKDF2 工作量证明，约 3~5 秒
   · chagpt.ai / gpt.me / Pollinations：另外三条免登录直连
+  · Agent123：2026-12-31 下午改版，/chat/pre 只回流式噪声，默认停用
   · OpenAI 兼容：填 base_url / key / 模型，点「测这条线路」
   · 网页注入：见下一节
 
 设置 → 站点库：
   · 安卓同源 31 个站点，直连 / 需登录 / 需浏览器 / 需梯子 / 不可直连分级列清
   · 直连站选中后「设为线路」或「测直连」；登录站「打开站点」登录后「填入网页注入」
-  · 当前直连：Agent123、chagpt.ai、gpt.me；Pollinations 在引擎页
+  · 当前直连：nokeep、chagpt.ai、gpt.me；Pollinations 在引擎页
 
 四、网页注入（把网页版 AI 接进来，页面不用打开）
 1. 浏览器打开站点，登录，正常发一句
@@ -59,7 +60,7 @@ Word/PDF 直接读：说「读一下 D:\报告.docx 的要点」，它走 doc_re
 九、多 AI 编队（一个主脑带多路引擎）
 输入栏下方点「编队：关」变成「编队：开」，右栏「编队」页勾选引擎、点「体检」看谁在线。
 发一句话后：主脑先拆成几路 → 各路用不同引擎同时开工 → 主脑把结果合并成一份答案。
-· Agent123、chagpt.ai（Gemini 2.5 Flash-Lite）、gpt.me（DeepSeek V4.1 Flash）与 Pollinations 都实测免登录可用，编队默认四路。
+· nokeep、chagpt.ai（Gemini 2.5 Flash-Lite）、gpt.me（DeepSeek V4.1 Flash）与 Pollinations 都实测免登录可用，编队默认四路；Agent123 改版失效已停用。
 · 429 会自动冷却该引擎（15 秒起逐次加倍，最多 90 秒），冷却期内直接跳过，不会卡死。
 · 要动手做事（读文件、执行命令、读屏幕）请把编队关掉，编队只负责想，不执行本机命令。
 · 单脑模式下匿名站只会给建议、不太会按协议调工具，这是模型能力问题；要稳用 Agent123、Pollinations 或自带 key 的接口。

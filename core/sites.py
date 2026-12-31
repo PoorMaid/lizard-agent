@@ -10,7 +10,6 @@ TIER_LABEL = {
 }
 
 DIRECT = {
-    "a1": "agent123",
     "cg": "chagpt",
     "gm": "gptme",
     "nk": "nokeep",
@@ -52,7 +51,8 @@ def host(url):
 
 
 SITES = (
-    Site("a1", "Agent123 免登录", "https://agent123.codenews.cc/", "direct", "输入 #user-input、发送 button.send-btn、回复 .ai-content；游客 token 直接出 SSE 回答", "普通对话 / 搜索 / 深度调研 / 知识库"),
+    Site("nk", "nokeep 免登录", "https://nokeep.ai/chat?lang=zh", "direct", "服务端先回 402 并下发 PBKDF2/SHA-256 工作量证明；解出 nonce+counter 后带 x-freeguard 重试，/api/chat 直接出 SSE", "角色对话 / 记忆 / 搜索 / 图片与视频 / 语音"),
+    Site("a1", "Agent123 免登录", "https://agent123.codenews.cc/", "blocked", "2026-12-31 下午改版：/chat/pre 对 auto 直接回流式噪声，不再下发 conversation_id；旧签名链路失效，暂不可直连", "普通对话 / 搜索 / 深度调研 / 知识库"),
     Site("cw", "CodeNews 免登录", "https://codenews.cc/chatgpt", "browser", "有对话页，但接口按站点票据与额度走，需浏览器登录或抄请求", "联网 & 深度调研 / 免费模型 / 文件上传"),
     Site("hw", "Homi 免登录", "https://homiwork.com/zh-hans/app/chat", "browser", "表单 POST 后由服务端渲染，桌面直连需带会话 Cookie", "标准 / 高·深度回答 / 附加照片"),
     Site("gm", "GPT.me 免登录", "https://gpt.me/zh/chat", "direct", "POST /api/chat，model=gpt-6-1-terra 或 gpt-6-luna，SSE 真回答", "思考 / 模型切换 / 添加图片 / 提示词库"),
@@ -72,7 +72,6 @@ SITES = (
     Site("xh", "讯飞星火", "https://xinghuo.xfyun.cn/", "login", "要登录；首页先点立即对话", "深度思考 / 联网"),
     Site("st", "商量", "https://chat.sensetime.com/", "login", "要登录；按商量对话页档案走", "深度思考 / 联网"),
     Site("zd", "知乎直答", "https://zhida.zhihu.com/", "login", "要登录；会跳知乎登录页", "深度思考 / 联网"),
-    Site("nk", "nokeep 免登录", "https://nokeep.ai/chat?lang=zh", "direct", "服务端先回 402 并下发 PBKDF2/SHA-256 工作量证明；解出 nonce+counter 后带 x-freeguard 重试，/api/chat 直接出 SSE", "角色对话 / 记忆 / 搜索 / 图片与视频 / 语音"),
     Site("yw", "阶跃跃问", "https://yuewen.cn/", "blocked", "官网 502，站点自身服务挂了", "深度思考 / 联网"),
     Site("qk", "夸克", "https://quark.sm.cn/", "search", "搜索站，没有对话输入框", "搜索"),
     Site("gpt", "ChatGPT", "https://chatgpt.com/", "vpn", "国内直连不通，要梯子", "深度思考 / 联网搜索"),

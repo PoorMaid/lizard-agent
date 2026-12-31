@@ -10,7 +10,7 @@ if ROOT not in sys.path:
 
 from core import commands, context, diff, errors, plan, policy, project, prompts, questions, toolgroups, toolparse, tools, undo, workspace
 from core.agent import Agent
-from core.config import Sessions, Store
+from core.config import CONFIG_VERSION, Sessions, Store
 from core.memory import MEM
 from core.tasks import TaskManager
 
@@ -30,11 +30,11 @@ def test_config():
     st.set("max_steps", 999)
     st.set("provider", "nope")
     iss = st.validate()
-    ck("config.validate", st.get("max_steps") == 30 and st.get("provider") == "agent123" and len(iss) >= 2, iss)
+    ck("config.validate", st.get("max_steps") == 30 and st.get("provider") == "nokeep" and len(iss) >= 2, iss)
     st.set("temperature", "abc")
     st.validate()
     ck("config.bad_value", abs(st.get_float("temperature") - 0.6) < 1e-6)
-    ck("config.version", int(st.get("config_version")) == 12)
+    ck("config.version", int(st.get("config_version")) == CONFIG_VERSION)
     ck("config.mcp_default", isinstance(st.get("mcp_servers"), list))
     ck("config.verify_default", isinstance(st.get("verify"), dict) and isinstance(st.get("recipes"), list))
     ck("config.task_resume_default", st.get_bool("task_auto_resume") is False)

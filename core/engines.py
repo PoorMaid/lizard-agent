@@ -9,7 +9,7 @@ PRESETS = {
         "short": "agent123",
         "kind": "codenews",
         "model": "auto",
-        "note": "实测 2026-12-31：游客 token + HMAC 签名直连 /chat/completions，auto 自动分配，SSE 真回答",
+        "note": "2026-12-31 下午改版：/chat/pre 对 auto 返回流式噪声、不再下发 conversation_id，暂不可直连；默认已切 nokeep",
         "spec": {},
     },
     "nokeep": {
@@ -78,7 +78,7 @@ PRESETS = {
     },
 }
 
-ORDER = ["agent123", "nokeep", "chagpt", "gptme", "pollinations"]
+ORDER = ["nokeep", "chagpt", "gptme", "pollinations", "agent123"]
 
 
 class Cfg:
