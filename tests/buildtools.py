@@ -107,7 +107,7 @@ def main():
         buildtools.LOCK = old_lock
         shutil.rmtree(d, ignore_errors=True)
 
-    ck("build.tools", len(tools.TOOLS) == 111, len(tools.TOOLS))
+    ck("build.tools", len(tools.TOOLS) == 115, len(tools.TOOLS))
     ck("build.group", toolgroups.group_of("maven_install") == "系统" and toolgroups.group_of("gradle_list") == "系统")
     ck("build.policy", "maven_install" in policy.ALWAYS_ASK and "gradle_install" in policy.ALWAYS_ASK, policy.ALWAYS_ASK)
     print("全部通过" if not FAILS else "失败 %d 项" % len(FAILS))

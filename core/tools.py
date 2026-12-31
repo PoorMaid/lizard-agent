@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from . import appcontrol, capabilities, checkpoints, deps, diff, git as gitlib, goenv, hooks, javaenv, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
+from . import appcontrol, archive, capabilities, checkpoints, deps, diff, git as gitlib, goenv, hooks, javaenv, jobs, proc, pythonenv, rules, screen, skills, term, toolgroups, undo, workspace
 from .config import ROOT
 from .logs import LOG
 from .memory import MEM
@@ -651,6 +651,26 @@ def fs_move(path, dest, overwrite=False):
         return {"ok": False, "text": "移动失败：" + short_err(e)}
 
 
+def fs_zip(path, dest="", include_hidden=True, overwrite=False):
+    src = _abs(path)
+    dst = _abs(dest) if str(dest or "").strip() else ""
+    return archive.create(src, dst, _flag(include_hidden), _flag(overwrite))
+
+
+def fs_unzip(path, dest="", overwrite=False):
+    src = _abs(path)
+    dst = _abs(dest) if str(dest or "").strip() else ""
+    return archive.extract(src, dst, _flag(overwrite))
+
+
+def fs_zip_list(path, limit=500):
+    return archive.listing(_abs(path), limit)
+
+
+def fs_hash(path, algo="sha256"):
+    return archive.digest(_abs(path), algo)
+
+
 def doc_read(path, max_chars=20000):
     p = _abs(path)
     if not os.path.isfile(p):
@@ -1185,6 +1205,10 @@ TOOLS = {
     "fs_mkdir": {"desc": "新建目录（含多级），参数 path", "risky": False, "fn": fs_mkdir, "args": "path"},
     "fs_copy": {"desc": "复制文件或整个目录到目标（目标可写目录或完整路径），参数 path, dest, overwrite=false；目标存在时默认不覆盖", "risky": True, "fn": fs_copy, "args": "path, dest, overwrite"},
     "fs_move": {"desc": "移动/重命名文件或整个目录，参数 path, dest, overwrite=false；目标存在时默认不覆盖，跨盘也可用", "risky": True, "fn": fs_move, "args": "path, dest, overwrite"},
+    "fs_zip": {"desc": "把文件或目录打包成 zip，参数 path, dest(默认同名 .zip), include_hidden=true, overwrite=false；目录会保留顶层文件夹名，默认不覆盖", "risky": True, "fn": fs_zip, "args": "path, dest, include_hidden, overwrite"},
+    "fs_unzip": {"desc": "解压 zip 到目标目录，参数 path, dest(默认去掉 .zip), overwrite=false；默认不覆盖，会拦下绝对路径、..、符号链接和加密条目", "risky": True, "fn": fs_unzip, "args": "path, dest, overwrite"},
+    "fs_zip_list": {"desc": "列出 zip 条目、原始/压缩大小与加密标记，参数 path, limit=500；只读，不改文件", "risky": False, "fn": fs_zip_list, "args": "path, limit"},
+    "fs_hash": {"desc": "计算文件哈希，参数 path, algo(sha256/md5/sha1/sha512 等)；只读，返回算法、哈希与字节数", "risky": False, "fn": fs_hash, "args": "path, algo"},
     "git_status": {"desc": "看 Git 仓库当前分支、已暂存/未暂存/未跟踪改动，参数 path（可选仓库目录）", "risky": False, "fn": gitlib.status, "args": "path"},
     "git_diff": {"desc": "看 Git 差异，参数 path（可选文件/目录）, staged(看暂存区), stat(只看统计), max_chars", "risky": False, "fn": gitlib.diff, "args": "path, staged, stat, max_chars"},
     "git_log": {"desc": "看最近提交，参数 limit=10, path（可选仓库目录）", "risky": False, "fn": gitlib.log, "args": "limit, path"},

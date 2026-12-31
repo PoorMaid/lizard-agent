@@ -103,7 +103,7 @@ def main():
     ck("java.tools", all(x in tools.TOOLS for x in ("java_versions", "java_list", "java_install")))
     ck("java.group", all(x in toolgroups.GROUPS["系统"] for x in ("java_versions", "java_list", "java_install")))
     ck("java.policy", "java_install" in policy.ALWAYS_ASK)
-    ck("java.total", len(tools.TOOLS) == 111, len(tools.TOOLS))
+    ck("java.total", len(tools.TOOLS) == 115, len(tools.TOOLS))
     if FAILED:
         print("失败 %d 项" % len(FAILED))
         return 1

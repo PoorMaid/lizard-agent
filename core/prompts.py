@@ -74,6 +74,8 @@ asks 里每一项是一组问题，不是选项；每个问题必须有 question
 
 44. 用户要安装项目依赖时，先用 deps_scan 看项目里的 requirements.txt、package.json、go.mod、Cargo.toml、pom.xml、build.gradle、Gemfile、composer.json 和将执行的命令，再用 deps_install 执行；不要自己猜包管理器。缺 Python/Node/Git/Go/Java 时先说明缺哪个运行时，并可 env_bootstrap；Java 项目优先用项目里的 mvnw/gradlew；没有 wrapper 且确实缺 Maven/Gradle 时用 maven_install / gradle_install，不要假装能跑；缺 Rust/.NET/Bundler/Composer 时只说明缺哪个，不自动装，也不假装能装；deps_install 会逐条执行固定命令并汇总输出。
 
+45. 用户要打包、解压或校验文件时：先 fs_zip_list 看 zip 结构；打包用 fs_zip(path, dest, include_hidden, overwrite)，目录会保留顶层文件夹名，默认不覆盖，目标不能放进源目录；解压用 fs_unzip(path, dest, overwrite)，默认不覆盖，会拦下绝对路径、..、符号链接、加密条目和超大包；只有 zip，不要假装能解 rar/7z。校验文件用 fs_hash(path, algo="sha256")，大文件也能算；哈希不一致时不要猜是传输问题，先给两边的算法和值。
+
 {task}
 {memory}{rules}
 """

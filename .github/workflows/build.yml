@@ -28,7 +28,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "proc", "deps")
+          $tests = @("unit", "taskrun", "verify", "recovery", "git", "flow", "flowgraph", "loop", "term", "mcp", "schedule", "plugins", "update", "caps", "ext", "components", "httpapi", "files", "env", "ui_ask", "ui_files", "nodeenv", "gitenv", "goenv", "javaenv", "buildtools", "archive", "proc", "deps")
           $failed = @()
           foreach ($t in $tests) {
             python "tests/$t.py"
@@ -84,16 +84,17 @@ jobs:
           files: |
             dist/LizardAI-Agent.exe
           body: |
-            蜥蜴AI Agent · Windows 单文件版 v1.14.35
+            蜥蜴AI Agent · Windows 单文件版 v1.14.36
 
             免登录线路开箱即用；支持 OpenAI 兼容接口与网页注入；界面自绘，步骤/工作流/日志/记忆全程可见。单文件 exe，自带运行环境，本机没有 Python 也能双击直接用。
 
             本版更新：
-            - 新增 Maven / Gradle 便携构建工具：maven_versions / maven_list / maven_install、gradle_versions / gradle_list / gradle_install
-            - Maven 优先 dlcdn 官方，失败切阿里云 / 华为云，动态校验官方 .sha512；Gradle 优先 services.gradle.org，失败切腾讯云 / 华为云，校验官方 SHA256
-            - 两者装到数据目录、不需要管理员，自动设置 MAVEN_HOME / GRADLE_HOME 并把 bin 前置到当前软件 PATH；依赖 JDK，没装会先提示
-            - 设置页环境区新增「构建工具 · Maven/Gradle」状态行、安装与取消按钮、进度条；--selftest-ui 增加控件检查
-            - 项目里有 mvnw / gradlew 时仍优先项目包装器，不覆盖项目自己的构建工具；没有包装器时才用便携版本
-            - env_status 单独列出构建工具状态；env_bootstrap 仍只补 Python / Node.js / Git / Go / Java 五项核心运行时，不默认下载 135MB 的 Gradle
-            - 内置工具 111 个；Windows 构建先跑 28 套回归，再跑 exe 自检、Go/JDK/Maven/Gradle 实机安装冒烟与启动冒烟
+            - 新增文件归档与校验：fs_zip / fs_unzip / fs_zip_list / fs_hash
+            - fs_zip 支持文件或目录打包，目录保留顶层文件夹名，目标默认同名，默认不覆盖，拒绝把 zip 放进源目录
+            - fs_unzip 默认解到去掉 .zip 的目录，默认不覆盖；拦绝对路径、盘符、..、符号链接、加密条目和跳出目标目录的条目
+            - 解压前检查 50000 个条目与 8GB 总量上限；单文件先写临时文件再 os.replace，避免中断留下半截文件
+            - fs_zip_list 只读查看条目与压缩前后大小；fs_hash 支持 md5 / sha1 / sha224 / sha256 / sha384 / sha512，大文件分块读取
+            - 打包与解压进入逐次确认；只支持 zip，不冒充 rar / 7z；新增 tests/archive.py 覆盖路径穿越、覆盖策略、缺失文件与哈希
+            - 保留 v1.14.35 的 Maven / Gradle 便携构建工具与官方源、国内镜像回退
+            - 内置工具 115 个；Windows 构建先跑 29 套回归，再跑 exe 自检、Go/JDK/Maven/Gradle 实机安装冒烟与启动冒烟
             - 双击运行，无安装；命令执行、写文件、安装运行时与项目依赖默认逐次确认

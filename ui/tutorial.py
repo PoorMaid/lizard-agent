@@ -467,6 +467,13 @@ MCP 资源
 · 项目里有 mvnw / gradlew 时仍然优先项目包装器；没有包装器时才用这里的便携版本，不会覆盖项目自己的版本。
 · AI 也能直接调用：maven_list / maven_versions / maven_install、gradle_list / gradle_versions / gradle_install；安装动作默认逐次确认。
 · env_status 会单独列出构建工具状态；「一键补齐」只补 Python / Node.js / Git / Go / Java 五项核心运行时，不默认下载 135MB 的 Gradle。"""),
+    ("archive", "29. 文件打包、解压与哈希", """桌面 Agent 也应该能安全地处理 zip，而不是让你去开压缩软件。
+· 看结构：fs_zip_list(path, limit=500) 先列条目、原始/压缩大小和是否加密，再决定解压到哪。
+· 打包：fs_zip(path, dest, include_hidden=true, overwrite=false)；目录会保留顶层文件夹名，目标默认同目录同名 .zip，默认不覆盖，目标不能放进要打包的源目录。
+· 解压：fs_unzip(path, dest, overwrite=false)；默认解到去掉 .zip 的目录，默认不覆盖已有文件；会拦绝对路径、盘符、..、符号链接和跳出目标目录的条目；加密条目按单条失败处理。
+· 安全边界：解压前检查 50000 个条目、8GB 总量；超了直接拒绝或停止，已解出的文件保留；写入先落临时文件再替换，避免半截文件。
+· 哈希：fs_hash(path, algo="sha256")，支持 md5 / sha1 / sha224 / sha256 / sha384 / sha512；大文件按 1MB 分块读，不整文件进内存。
+· 只支持 zip，不要假装能解 rar / 7z；打包和解压默认逐次确认，列表和哈希只读。"""),
 ]
 
 
